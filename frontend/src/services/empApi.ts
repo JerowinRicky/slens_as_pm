@@ -1,0 +1,748 @@
+import api from './api';
+import type { AxiosResponse } from 'axios';
+
+// ─────────────────────────────────────────────
+// Type Interfaces
+// ─────────────────────────────────────────────
+
+export interface RolePermissions {
+  view_devices: boolean;
+  approve_devices: boolean;
+  block_devices: boolean;
+  view_logs: boolean;
+  view_screenshots: boolean;
+  export_reports: boolean;
+  view_alerts: boolean;
+  resolve_alerts: boolean;
+  view_policies: boolean;
+  manage_policies: boolean;
+  manage_users: boolean;
+  view_audit_logs: boolean;
+  [key: string]: boolean;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: string;              // 'SuperAdmin' | 'Admin' | 'Employee'
+  is_active: boolean;
+  organization_id: string;
+  team_id?: string | null;
+  custom_role_id?: string | null;
+  permissions?: Partial<RolePermissions>;
+}
+
+export interface CustomRole {
+  id: string;
+  organization_id: string;
+  name: string;
+  description?: string | null;
+  permissions: RolePermissions;
+  user_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CustomRoleCreatePayload {
+  name: string;
+  description?: string;
+  permissions: Partial<RolePermissions>;
+}
+
+export interface CustomRoleUpdatePayload {
+  name?: string;
+  description?: string;
+  permissions?: Partial<RolePermissions>;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface Department {
+  id: string;
+  organization_id: string;
+  name: string;
+}
+
+export interface TeamDeviceSummary {
+  id: string;
+  hostname: string;
+  status: string;
+  custom_user_name?: string;
+  policy_id?: string;
+  os_family?: string;
+}
+
+export interface Team {
+  id: string;
+  organization_id?: string;
+  department_id?: string;
+  policy_id?: string;
+  policy_name?: string;
+  name: string;
+  device_count: number;
+  devices: TeamDeviceSummary[];
+  created_at?: string;
+}
+
+export interface TeamCreatePayload {
+  name: string;
+  organization_id?: string;
+  policy_id?: string;
+  device_ids?: string[];
+  apply_policy_to_devices?: boolean;
+}
+
+export interface TeamUpdatePayload {
+  name?: string;
+  policy_id?: string;
+  device_ids?: string[];
+  apply_policy_to_devices?: boolean;
+}
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: string;
+  is_active: boolean;
+  organization_id: string;
+  organization_name?: string | null;
+  team_id?: string | null;
+  custom_role_id?: string | null;
+  permissions?: Partial<RolePermissions>;
+  created_at: string;
+}
+
+export interface UserCreatePayload {
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+  role?: string;
+  organization_id: string;
+  team_id?: string;
+  custom_role_id?: string;
+}
+
+export interface DeviceStatusState {
+  is_online?: boolean;
+  current_user?: string;
+  public_ip?: string;
+  cpu_usage_percent?: number;
+  ram_usage_percent?: number;
+  last_seen_at?: string;
+}
+
+export const isDeviceOnline = (status?: DeviceStatusState): boolean => {
+  if (!status?.is_online) return false;
+  if (!status.last_seen_at) return false;
+  const lastSeen = new Date(status.last_seen_at).getTime();
+  if (isNaN(lastSeen)) return false;
+  return (Date.now() - lastSeen) <= 3 * 60 * 1000;
+};
+
+export interface Device {
+  id: string;
+  hostname: string;
+  os_family: string;
+  os_version: string;
+  cpu_model?: string;
+  ram_bytes?: number;
+  agent_version: string;
+  mac_address: string;
+  status: 'Approved' | 'Blocked' | 'Pending' | string;
+  policy_id?: string;
+  team_id?: string;
+  team_name?: string;
+  status_state?: DeviceStatusState;
+  custom_user_name?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Policy {
+  id: string;
+  organization_id: string;
+  name: string;
+  capture_screenshots: boolean;
+  screenshot_interval_minutes: number;
+  screenshot_quality: number;
+  idle_threshold_seconds: number;
+  blacklisted_websites: string[];
+  blacklisted_applications: string[];
+  productive_applications?: string[];
+  productive_websites?: string[];
+  neutral_applications?: string[];
+  neutral_websites?: string[];
+  unproductive_applications?: string[];
+  unproductive_websites?: string[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface PolicyCreatePayload {
+  name: string;
+  capture_screenshots?: boolean;
+  screenshot_interval_minutes?: number;
+  screenshot_quality?: number;
+  idle_threshold_seconds?: number;
+  blacklisted_websites?: string[];
+  blacklisted_applications?: string[];
+  productive_applications?: string[];
+  productive_websites?: string[];
+  neutral_applications?: string[];
+  neutral_websites?: string[];
+  unproductive_applications?: string[];
+  unproductive_websites?: string[];
+}
+
+export interface DiscoveredActivities {
+  applications: string[];
+  websites: string[];
+}
+
+export interface AlertItem {
+  id: string;
+  device_id: string;
+  type: string;
+  severity: 'Critical' | 'High' | 'Medium' | 'Low' | string;
+  title: string;
+  description: string;
+  created_at: string;
+  resolved: boolean;
+  device_hostname?: string;
+  device_username?: string;
+}
+
+export interface DashboardSummaryData {
+  online_devices: number;
+  offline_devices: number;
+  total_devices: number;
+  active_alerts: number;
+  devices_online_now: Array<{
+    device_id: string;
+    hostname: string;
+    user: string;
+    cpu: number;
+    ram: number;
+    ip: string;
+    last_seen: string;
+  }>;
+}
+
+export interface ProductivityOverview {
+  productive: number;
+  neutral: number;
+  unproductive: number;
+  period_hours?: number;
+}
+
+export interface ProductivityAnalyticsSummary {
+  total_time_seconds: number;
+  active_time_seconds: number;
+  productive_seconds: number;
+  neutral_seconds: number;
+  unproductive_seconds: number;
+  idle_seconds: number;
+  productivity_score: number;
+  idle_ratio: number;
+  devices_count: number;
+  active_users_count: number;
+}
+
+export interface HourlyTimelineItem {
+  hour: string;
+  productive_minutes: number;
+  neutral_minutes: number;
+  unproductive_minutes: number;
+  idle_minutes: number;
+}
+
+export interface CategoryBreakdownItem {
+  name: string;
+  productivity: string;
+  total_seconds: number;
+  percentage: number;
+}
+
+export interface DeviceProductivityItem {
+  device_id: string;
+  hostname: string;
+  user_name: string;
+  team_id?: string | null;
+  team_name: string;
+  active_seconds: number;
+  productive_seconds: number;
+  neutral_seconds: number;
+  unproductive_seconds: number;
+  idle_seconds: number;
+  productivity_score: number;
+  is_online: boolean;
+}
+
+export interface TeamProductivityItem {
+  team_id?: string | null;
+  team_name: string;
+  devices_count: number;
+  active_seconds: number;
+  productive_seconds: number;
+  neutral_seconds: number;
+  unproductive_seconds: number;
+  idle_seconds: number;
+  productivity_score: number;
+}
+
+export interface DevicePowerSession {
+  status: 'ON' | 'OFF';
+  start: string;
+  end: string;
+  duration_seconds: number;
+}
+
+export interface DevicePowerTimeline {
+  device_id: string;
+  hostname: string;
+  user_name: string;
+  team_name?: string;
+  current_status: 'Online' | 'Offline';
+  first_on?: string | null;
+  last_seen?: string | null;
+  total_on_seconds: number;
+  total_off_seconds: number;
+  sessions: DevicePowerSession[];
+}
+
+export interface ProductivityAnalyticsData {
+  summary: ProductivityAnalyticsSummary;
+  hourly_timeline: HourlyTimelineItem[];
+  categories: CategoryBreakdownItem[];
+  top_apps: TopApp[];
+  top_sites: TopSite[];
+  device_productivity: DeviceProductivityItem[];
+  team_productivity: TeamProductivityItem[];
+  device_power_sessions?: DevicePowerTimeline[];
+}
+
+export interface TopApp {
+  app_name: string;
+  category?: string;
+  productivity?: string;
+  total_seconds: number;
+}
+
+export interface TopSite {
+  domain: string;
+  category?: string;
+  productivity?: string;
+  total_seconds: number;
+}
+
+export interface ReportExport {
+  id: string;
+  type: string;
+  format: 'PDF' | 'Excel' | 'CSV' | string;
+  status: 'Completed' | 'Processing' | 'Pending' | 'Failed' | string;
+  created_at: string;
+  completed_at?: string | null;
+  download?: string | null;
+}
+
+export interface ReportRequestPayload {
+  report_type: string;
+  format: string;
+  start_date: string;
+  end_date: string;
+}
+
+export interface DateRange {
+  startDate: string; // ISO date string e.g. "2026-08-01"
+  endDate: string;   // ISO date string e.g. "2026-08-24"
+}
+
+export interface DeviceAppLog {
+  id: number;
+  user_identity: string;
+  app_name: string;
+  window_title?: string;
+  executable_path?: string;
+  start_time: string;
+  end_time: string;
+  duration_seconds: number;
+  productivity_status: string;
+  category: string;
+}
+
+export interface DeviceBrowserLog {
+  id: number;
+  user_identity: string;
+  browser_name: string;
+  url: string;
+  domain: string;
+  page_title?: string;
+  start_time: string;
+  end_time: string;
+  duration_seconds: number;
+  productivity_status: string;
+  category: string;
+}
+
+export interface AuditLogUser {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+}
+
+export interface AuditLog {
+  id: number;
+  user_id?: string | null;
+  user?: AuditLogUser | null;
+  action: string;
+  entity_affected?: string | null;
+  details?: Record<string, any> | null;
+  ip_address?: string | null;
+  timestamp: string;
+}
+
+// ─────────────────────────────────────────────
+// Utility
+// ─────────────────────────────────────────────
+
+export const getErrorMessage = (error: any): string => {
+  if (!error) return 'An unknown error occurred.';
+  if (typeof error === 'string') return error;
+  if (error.response?.data?.detail) {
+    const detail = error.response.data.detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) return detail.map((d: any) => d.msg || JSON.stringify(d)).join(', ');
+    return JSON.stringify(detail);
+  }
+  if (error.message) return error.message;
+  return 'A network or server error occurred.';
+};
+
+// ─────────────────────────────────────────────
+// Auth APIs
+// ─────────────────────────────────────────────
+
+export const login = (email: string, password: string) =>
+  api.post<{ access_token: string; refresh_token: string; token_type: string }>('/auth/login', { email, password });
+
+export const refreshTokens = (refresh_token: string) =>
+  api.post<{ access_token: string; refresh_token: string }>('/auth/refresh', { refresh_token });
+
+export const logout = (refresh_token: string) =>
+  api.post('/auth/logout', { refresh_token });
+
+export const getMe = (): Promise<AxiosResponse<User>> =>
+  api.get<User>('/auth/me');
+
+// ─────────────────────────────────────────────
+// Organization APIs
+// ─────────────────────────────────────────────
+
+export const getOrganizations = (): Promise<AxiosResponse<Organization[]>> =>
+  api.get<Organization[]>('/auth/organizations');
+
+export const createOrganization = (name: string): Promise<AxiosResponse<Organization>> =>
+  api.post<Organization>('/auth/organizations', { name });
+
+// ─────────────────────────────────────────────
+// User APIs
+// ─────────────────────────────────────────────
+
+export const getOrgUsers = (): Promise<AxiosResponse<UserAccount[]>> =>
+  api.get<UserAccount[]>('/auth/users');
+
+export const registerUser = (payload: UserCreatePayload): Promise<AxiosResponse<UserAccount>> =>
+  api.post<UserAccount>('/auth/register', payload);
+
+export const setUserStatus = (userId: string, is_active: boolean): Promise<AxiosResponse<UserAccount>> =>
+  api.patch<UserAccount>(`/auth/users/${userId}/status`, { is_active });
+
+// ─────────────────────────────────────────────
+// Teams / Device Groups APIs
+// ─────────────────────────────────────────────
+
+export const getTeams = (): Promise<AxiosResponse<Team[]>> =>
+  api.get<Team[]>('/teams');
+
+export const createTeam = (payload: TeamCreatePayload): Promise<AxiosResponse<Team>> =>
+  api.post<Team>('/teams', payload);
+
+export const updateTeam = (id: string, payload: TeamUpdatePayload): Promise<AxiosResponse<Team>> =>
+  api.put<Team>(`/teams/${id}`, payload);
+
+export const deleteTeam = (id: string): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.delete(`/teams/${id}`);
+
+export const addDevicesToTeam = (teamId: string, deviceIds: string[]): Promise<AxiosResponse<Team>> =>
+  api.post<Team>(`/teams/${teamId}/devices`, { device_ids: deviceIds });
+
+export const removeDeviceFromTeam = (teamId: string, deviceId: string): Promise<AxiosResponse<Team>> =>
+  api.delete<Team>(`/teams/${teamId}/devices/${deviceId}`);
+
+export const assignDeviceTeam = (deviceId: string, teamId: string | null): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${deviceId}/team`, { team_id: teamId });
+
+// ─────────────────────────────────────────────
+// Custom Roles APIs
+// ─────────────────────────────────────────────
+
+export const getPermissionCatalogue = (): Promise<AxiosResponse<Record<string, string>>> =>
+  api.get<Record<string, string>>('/roles/permissions');
+
+export const getCustomRoles = (): Promise<AxiosResponse<CustomRole[]>> =>
+  api.get<CustomRole[]>('/roles/');
+
+export const createCustomRole = (payload: CustomRoleCreatePayload): Promise<AxiosResponse<CustomRole>> =>
+  api.post<CustomRole>('/roles/', payload);
+
+export const updateCustomRole = (id: string, payload: CustomRoleUpdatePayload): Promise<AxiosResponse<CustomRole>> =>
+  api.put<CustomRole>(`/roles/${id}`, payload);
+
+export const deleteCustomRole = (id: string): Promise<AxiosResponse<void>> =>
+  api.delete<void>(`/roles/${id}`);
+
+// ─────────────────────────────────────────────
+// Devices APIs
+// ─────────────────────────────────────────────
+
+export const getDevices = (): Promise<AxiosResponse<Device[]>> =>
+  api.get<Device[]>('/devices');
+
+export const getEnrollmentToken = (orgId?: string): Promise<AxiosResponse<{ enrollment_token: string }>> =>
+  api.get<{ enrollment_token: string }>(`/devices/enrollment-token${orgId ? `?org_id=${orgId}` : ''}`);
+
+export const approveDevice = (id: string, policy_id?: string): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${id}/approve`, { policy_id });
+
+export const blockDevice = (id: string): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${id}/block`);
+
+export const updateDeviceUserName = (id: string, custom_user_name: string): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${id}/user-name`, { custom_user_name });
+
+export const deleteDevice = (id: string): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.delete<{ status: string; message: string }>(`/devices/${id}`);
+
+export const getDeletedDevices = (): Promise<AxiosResponse<Device[]>> =>
+  api.get<Device[]>('/devices/history');
+
+export const updateDevicePolicy = (id: string, policy_id: string | null): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${id}/policy`, { policy_id });
+
+// ─────────────────────────────────────────────
+// Policies APIs
+// ─────────────────────────────────────────────
+
+export const getPolicies = (): Promise<AxiosResponse<Policy[]>> =>
+  api.get<Policy[]>('/policies');
+
+export const createPolicy = (payload: PolicyCreatePayload): Promise<AxiosResponse<Policy>> =>
+  api.post<Policy>('/policies', payload);
+
+export const updatePolicy = (id: string, payload: Partial<PolicyCreatePayload>): Promise<AxiosResponse<Policy>> =>
+  api.put<Policy>(`/policies/${id}`, payload);
+
+export const deletePolicy = (id: string): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.delete<{ status: string; message: string }>(`/policies/${id}`);
+
+export const getDiscoveredActivities = (): Promise<AxiosResponse<DiscoveredActivities>> =>
+  api.get<DiscoveredActivities>('/policies/discovered-activities');
+
+// ─────────────────────────────────────────────
+// Dashboard APIs
+// ─────────────────────────────────────────────
+
+export const getDashboardSummary = (): Promise<AxiosResponse<DashboardSummaryData>> =>
+  api.get<DashboardSummaryData>('/dashboard/summary');
+
+export const getProductivity = (hours = 8, dateRange?: DateRange): Promise<AxiosResponse<ProductivityOverview>> => {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (dateRange?.startDate) {
+    params.set('start_date', dateRange.startDate);
+    if (dateRange.endDate) params.set('end_date', dateRange.endDate);
+  }
+  return api.get<ProductivityOverview>(`/dashboard/productivity?${params}`);
+};
+
+export const getProductivityAnalytics = (params?: {
+  timeframe?: string;
+  start_date?: string;
+  end_date?: string;
+  team_id?: string;
+  device_id?: string;
+  productivity_filter?: string;
+  tz_offset_minutes?: number;
+}): Promise<AxiosResponse<ProductivityAnalyticsData>> => {
+  const mergedParams = {
+    tz_offset_minutes: -new Date().getTimezoneOffset(),
+    ...params,
+  };
+  return api.get<ProductivityAnalyticsData>('/dashboard/productivity-analytics', { params: mergedParams });
+};
+
+export const getTopApps = (hours = 8, dateRange?: DateRange): Promise<AxiosResponse<TopApp[]>> => {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (dateRange?.startDate) {
+    params.set('start_date', dateRange.startDate);
+    if (dateRange.endDate) params.set('end_date', dateRange.endDate);
+  }
+  return api.get<TopApp[]>(`/dashboard/top-apps?${params}`);
+};
+
+export const getTopSites = (hours = 8, dateRange?: DateRange): Promise<AxiosResponse<TopSite[]>> => {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (dateRange?.startDate) {
+    params.set('start_date', dateRange.startDate);
+    if (dateRange.endDate) params.set('end_date', dateRange.endDate);
+  }
+  return api.get<TopSite[]>(`/dashboard/top-sites?${params}`);
+};
+
+export const getAlerts = (resolved = false, user?: string): Promise<AxiosResponse<AlertItem[]>> =>
+  api.get<AlertItem[]>(`/dashboard/alerts?resolved=${resolved}${user ? `&user=${encodeURIComponent(user)}` : ''}`);
+
+export const resolveAlert = (id: string): Promise<AxiosResponse<{ status: string }>> =>
+  api.put<{ status: string }>(`/dashboard/alerts/${id}/resolve`);
+
+export const resolveAllAlerts = (user?: string): Promise<AxiosResponse<{ status: string; resolved_count: number }>> =>
+  api.put<{ status: string; resolved_count: number }>(`/dashboard/alerts/resolve-all${user ? `?user=${encodeURIComponent(user)}` : ''}`);
+
+// ─────────────────────────────────────────────
+// Reports APIs
+// ─────────────────────────────────────────────
+
+export const requestReport = (payload: ReportRequestPayload) =>
+  api.post('/reports/export', payload);
+
+export const getReports = (): Promise<AxiosResponse<ReportExport[]>> =>
+  api.get<ReportExport[]>('/reports/');
+
+export const getReportStatus = (id: string) =>
+  api.get(`/reports/${id}`);
+
+// ─────────────────────────────────────────────
+// Single Device APIs
+// ─────────────────────────────────────────────
+
+export const getDevice = (id: string): Promise<AxiosResponse<Device>> =>
+  api.get<Device>(`/devices/${id}`);
+
+export const getDeviceTopApps = (id: string, hours = 24, dateRange?: DateRange): Promise<AxiosResponse<TopApp[]>> => {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (dateRange) {
+    params.set('start_date', dateRange.startDate);
+    params.set('end_date', dateRange.endDate);
+  }
+  return api.get<TopApp[]>(`/devices/${id}/top-apps?${params}`);
+};
+
+export const getDeviceTopSites = (id: string, hours = 24, dateRange?: DateRange): Promise<AxiosResponse<TopSite[]>> => {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (dateRange) {
+    params.set('start_date', dateRange.startDate);
+    params.set('end_date', dateRange.endDate);
+  }
+  return api.get<TopSite[]>(`/devices/${id}/top-sites?${params}`);
+};
+export const getDeviceRecentApps = (id: string, limit = 50): Promise<AxiosResponse<DeviceAppLog[]>> =>
+  api.get<DeviceAppLog[]>(`/devices/${id}/recent-apps?limit=${limit}`);
+
+export const getDeviceRecentSites = (id: string, limit = 50): Promise<AxiosResponse<DeviceBrowserLog[]>> =>
+  api.get<DeviceBrowserLog[]>(`/devices/${id}/recent-sites?limit=${limit}`);
+
+export const getDeviceAlerts = (id: string, limit = 50): Promise<AxiosResponse<AlertItem[]>> =>
+  api.get<AlertItem[]>(`/devices/${id}/alerts?limit=${limit}`);
+
+// ─────────────────────────────────────────────
+// Audit Log APIs
+// ─────────────────────────────────────────────
+
+export const getAuditLogs = (skip = 0, limit = 100): Promise<AxiosResponse<AuditLog[]>> =>
+  api.get<AuditLog[]>(`/audit?skip=${skip}&limit=${limit}`);
+
+// ─────────────────────────────────────────────
+// Mail Settings & Agent Build APIs
+// ─────────────────────────────────────────────
+
+export interface MailConfig {
+  smtp_host: string;
+  smtp_port: number;
+  encryption: string;
+  smtp_user: string;
+  has_password?: boolean;
+  smtp_password?: string;
+  sender_email: string;
+  sender_name: string;
+}
+
+export interface AgentBuildConfig {
+  organization_id?: string;
+  backend_url: string;
+  update_interval_seconds: number;
+  idle_threshold_seconds: number;
+  capture_screenshots: boolean;
+  screenshot_interval_seconds: number;
+  ws_bridge_port: number;
+  compile_binary?: boolean;
+  build_mode?: 'debug' | 'release';
+}
+
+export interface AgentBuildResult {
+  build_id: string;
+  organization_id: string;
+  organization_name: string;
+  filename: string;
+  file_size_bytes: number;
+  download_url: string;
+  exe_download_url?: string;
+  created_at: string;
+  was_compiled?: boolean;
+  build_log?: string | null;
+  config_summary: {
+    backend_url: string;
+    enrollment_token_preview: string;
+    capture_screenshots: boolean;
+    screenshot_interval_seconds: number;
+    idle_threshold_seconds: number;
+  };
+}
+
+export interface SendAgentMailPayload {
+  build_id: string;
+  recipient_email: string;
+  recipient_name?: string;
+  custom_message?: string;
+}
+
+export const getMailSettings = (): Promise<AxiosResponse<MailConfig>> =>
+  api.get<MailConfig>('/settings/mail');
+
+export const updateMailSettings = (data: MailConfig): Promise<AxiosResponse<MailConfig>> =>
+  api.post<MailConfig>('/settings/mail', data);
+
+export const sendTestEmail = (recipient_email: string): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.post<{ status: string; message: string }>('/settings/mail/test', { recipient_email });
+
+export const packageAgent = (data: AgentBuildConfig): Promise<AxiosResponse<AgentBuildResult>> =>
+  api.post<AgentBuildResult>('/agent-build/package', data);
+
+export const getAgentBuildHistory = (orgId?: string): Promise<AxiosResponse<AgentBuildResult[]>> =>
+  api.get<AgentBuildResult[]>(`/agent-build/history${orgId ? `?org_id=${orgId}` : ''}`);
+
+export const getLatestAgentBuild = (orgId?: string): Promise<AxiosResponse<AgentBuildResult | null>> =>
+  api.get<AgentBuildResult | null>(`/agent-build/latest${orgId ? `?org_id=${orgId}` : ''}`);
+
+export const sendAgentMail = (data: SendAgentMailPayload): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.post<{ status: string; message: string }>('/agent-build/send-mail', data);
+
+

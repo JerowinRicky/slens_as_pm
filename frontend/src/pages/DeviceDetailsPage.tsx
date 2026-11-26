@@ -1,0 +1,907 @@
+import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import {
+  Box, Typography, Card, CardContent, Grid, Divider, Button, Chip,
+  LinearProgress, Tabs, Tab, Table, TableBody, TableCell, TableContainer,
+  TableHead, TableRow, IconButton, Tooltip,
+  FormControl, InputLabel, Select, MenuItem, Dialog, DialogTitle,
+  DialogContent, DialogActions, TextField
+} from '@mui/material';
+import {
+  Refresh, ArrowBack, CheckCircle, Block,
+  TrendingUp, Person, Computer, AccessTime, Close, ZoomIn,
+  Download, CameraAlt, Language, Assessment
+} from '@mui/icons-material';
+import {
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip
+} from 'recharts';
+import {
+  getDevice, getDeviceTopApps, getDeviceTopSites, getDeviceRecentApps,
+  getDeviceRecentSites, getDeviceAlerts, approveDevice, blockDevice,
+  resolveAlert, getPolicies, getErrorMessage, isDeviceOnline, type Device, type Policy,
+  type TopApp, type TopSite, type DeviceAppLog, type DeviceBrowserLog,
+  type AlertItem, type DateRange
+} from '../services/empApi';
+import LoadingOverlay from '../components/LoadingOverlay';
+
+const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
+
+function getToken() {
+  return localStorage.getItem('access_token') ?? '';
+}
+
+interface ScreenshotItem {
+  id: string;
+  device_id: string;
+  device_hostname: string;
+  user_identity: string;
+  captured_at: string;
+  trigger_type: string;
+  blur_level: number;
+  file_size_bytes: number;
+  url: string;
+}
+
+const STATUS_STYLE: Record<string, { color: string; bg: string }> = {
+  Approved: { color: '#10B981', bg: 'rgba(16,185,129,0.12)' },
+  Blocked:  { color: '#EF4444', bg: 'rgba(239,68,68,0.12)' },
+  Pending:  { color: '#F59E0B', bg: 'rgba(245,158,11,0.12)' },
+};
+
+const SEVERITY_STYLE: Record<string, { color: string; bg: string }> = {
+  Critical: { color: '#EF4444', bg: 'rgba(239,68,68,0.08)' },
+  High:     { color: '#F97316', bg: 'rgba(249,115,22,0.08)' },
+  Medium:   { color: '#F59E0B', bg: 'rgba(245,158,11,0.08)' },
+  Low:      { color: '#3B82F6', bg: 'rgba(59,130,246,0.08)' },
+};
+
+const PRODUCTIVITY_COLORS: Record<string, string> = {
+  Productive: '#10B981',
+  Neutral: '#F59E0B',
+  Unproductive: '#EF4444',
+  Uncategorized: '#94A3B8'
+};
+
+const fmtBytes = (b?: number) =>
+  b ? `${(b / 1024 ** 3).toFixed(1)} GB` : 'N/A';
+
+export default function DeviceDetailsPage() {
+  const { deviceId } = useParams<{ deviceId: string }>();
+
+  const [device, setDevice] = useState<Device | null>(null);
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [topApps, setTopApps] = useState<TopApp[]>([]);
+  const [topSites, setTopSites] = useState<TopSite[]>([]);
+  const [recentApps, setRecentApps] = useState<DeviceAppLog[]>([]);
+  const [recentSites, setRecentSites] = useState<DeviceBrowserLog[]>([]);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [screenshots, setScreenshots] = useState<ScreenshotItem[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [activeTab, setActiveTab] = useState(0); // 0: Apps, 1: Sites, 2: Screenshots, 3: Alerts
+  const [timeframe, setTimeframe] = useState<string>('24');
+  const [hours, setHours] = useState<number>(24);
+  const [customHours, setCustomHours] = useState<string>('24');
+
+  // Date range filter (overrides timeframe when both set)
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+
+  // Dialog actions
+  const [approvalDialogOpen, setApprovalDialogOpen] = useState(false);
+  const [approvalPolicyId, setApprovalPolicyId] = useState<string>('');
+  const [lightbox, setLightbox] = useState<ScreenshotItem | null>(null);
+
+  const fetchDeviceData = useCallback(async (isRefresh = false, dateRange?: DateRange) => {
+    if (!deviceId) return;
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+
+    try {
+      const [
+        devRes,
+        policiesRes,
+        topAppsRes,
+        topSitesRes,
+        recentAppsRes,
+        recentSitesRes,
+        alertsRes
+      ] = await Promise.allSettled([
+        getDevice(deviceId),
+        getPolicies(),
+        getDeviceTopApps(deviceId, hours, dateRange),
+        getDeviceTopSites(deviceId, hours, dateRange),
+        getDeviceRecentApps(deviceId, 50),
+        getDeviceRecentSites(deviceId, 50),
+        getDeviceAlerts(deviceId, 50)
+      ]);
+
+      if (devRes.status === 'fulfilled') setDevice(devRes.value.data);
+      if (policiesRes.status === 'fulfilled') setPolicies(policiesRes.value.data);
+      if (topAppsRes.status === 'fulfilled') setTopApps(topAppsRes.value.data);
+      if (topSitesRes.status === 'fulfilled') setTopSites(topSitesRes.value.data);
+      if (recentAppsRes.status === 'fulfilled') setRecentApps(recentAppsRes.value.data);
+      if (recentSitesRes.status === 'fulfilled') setRecentSites(recentSitesRes.value.data);
+      if (alertsRes.status === 'fulfilled') setAlerts(alertsRes.value.data);
+
+      // Fetch screenshots
+      const token = getToken();
+      const shotsRes = await fetch(`${API_BASE}/api/v1/tracking/screenshots?device_id=${deviceId}&page=1&page_size=48`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (shotsRes.ok) {
+        const shotsData = await shotsRes.json();
+        setScreenshots(shotsData.items || []);
+      }
+    } catch (err) {
+      console.error('Failed to load device details:', err);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [deviceId, hours]);
+
+  useEffect(() => {
+    fetchDeviceData();
+  }, [fetchDeviceData]);
+
+  const handleTimeframeChange = (val: string) => {
+    setTimeframe(val);
+    if (val !== 'custom') {
+      const hoursNum = parseInt(val, 10);
+      setHours(hoursNum);
+    }
+  };
+
+  const handleApprove = async () => {
+    if (!device) return;
+    try {
+      await approveDevice(device.id, approvalPolicyId || undefined);
+      setApprovalDialogOpen(false);
+      fetchDeviceData(true);
+    } catch (err) {
+      alert(getErrorMessage(err));
+    }
+  };
+
+  const handleBlockDevice = async () => {
+    if (!device) return;
+    if (confirm('Are you sure you want to block this device?')) {
+      try {
+        await blockDevice(device.id);
+        fetchDeviceData(true);
+      } catch (err) {
+        alert(getErrorMessage(err));
+      }
+    }
+  };
+
+  const handleResolveAlert = async (id: string) => {
+    try {
+      await resolveAlert(id);
+      setAlerts(prev => prev.map(a => a.id === id ? { ...a, resolved: true } : a));
+    } catch (err) {
+      alert(getErrorMessage(err));
+    }
+  };
+
+  const formatDuration = (secs: number) => {
+    if (secs < 60) return `${secs}s`;
+    const mins = Math.floor(secs / 60);
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return remMins > 0 ? `${hrs}h ${remMins}m` : `${hrs}h`;
+  };
+
+  // Top apps chart data preparation
+  const chartAppsData = useMemo(() => {
+    return topApps.map(app => ({
+      name: app.app_name.length > 15 ? `${app.app_name.slice(0, 15)}...` : app.app_name,
+      duration: Math.round(app.total_seconds / 60), // in minutes
+      productivity: app.productivity || 'Neutral'
+    }));
+  }, [topApps]);
+
+  // Top sites chart data preparation
+  const chartSitesData = useMemo(() => {
+    return topSites.map(site => ({
+      name: site.domain.length > 18 ? `${site.domain.slice(0, 18)}...` : site.domain,
+      duration: Math.round(site.total_seconds / 60), // in minutes
+      productivity: site.productivity || 'Neutral'
+    }));
+  }, [topSites]);
+
+  if (loading) {
+    return (
+      <Box sx={{ p: 1, minHeight: '80vh', position: 'relative' }}>
+        <LoadingOverlay message="Fetching endpoint intelligence..." />
+      </Box>
+    );
+  }
+
+  if (!device) {
+    return (
+      <Box sx={{ p: 2, textAlign: 'center' }}>
+        <Typography color="error" variant="h6">Device not found or access denied.</Typography>
+        <Button startIcon={<ArrowBack />} component={Link} to="/devices" sx={{ mt: 2 }} variant="outlined">
+          Back to Inventory
+        </Button>
+      </Box>
+    );
+  }
+
+  const statusStyle = STATUS_STYLE[device.status] ?? { color: '#929cb0', bg: 'rgba(146,156,176,0.1)' };
+  const online = isDeviceOnline(device.status_state);
+
+  return (
+    <Box sx={{ p: 0.5 }}>
+      {/* Header toolbar */}
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 2, mb: 3.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <IconButton component={Link} to="/devices" size="small" sx={{ border: '1px solid rgba(19,54,138,0.15)' }}>
+            <ArrowBack fontSize="small" />
+          </IconButton>
+          <Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography variant="h5" sx={{ fontWeight: 800, color: '#13368A' }}>
+                {device.hostname}
+              </Typography>
+              <Chip
+                label={device.status}
+                size="small"
+                sx={{
+                  bgcolor: statusStyle.bg,
+                  color: statusStyle.color,
+                  fontWeight: 700,
+                  fontSize: '0.68rem',
+                  border: `1px solid ${statusStyle.color}40`,
+                  height: 18
+                }}
+              />
+              <Box sx={{
+                width: 9, height: 9, borderRadius: '50%',
+                bgcolor: online ? '#10B981' : '#929cb0',
+                ml: 0.5,
+                ...(online && {
+                  boxShadow: '0 0 0 0 rgba(16,185,129,0.6)',
+                  animation: 'ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite',
+                  '@keyframes ping': {
+                    '75%, 100%': { transform: 'scale(2)', opacity: 0 },
+                  },
+                }),
+              }} />
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              ID: {device.id}
+            </Typography>
+          </Box>
+        </Box>
+
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button
+            startIcon={<Refresh />}
+            onClick={() => fetchDeviceData(true)}
+            variant="outlined"
+            disabled={refreshing}
+          >
+            {refreshing ? 'Refreshing...' : 'Refresh'}
+          </Button>
+
+          {device.status !== 'Approved' && (
+            <Button
+              startIcon={<CheckCircle />}
+              variant="contained"
+              color="success"
+              onClick={() => {
+                setApprovalPolicyId(device.policy_id || '');
+                setApprovalDialogOpen(true);
+              }}
+            >
+              Approve
+            </Button>
+          )}
+
+          {device.status !== 'Blocked' && (
+            <Button
+              startIcon={<Block />}
+              variant="outlined"
+              color="error"
+              onClick={handleBlockDevice}
+            >
+              Block
+            </Button>
+          )}
+        </Box>
+      </Box>
+
+      {/* Grid metadata & Telemetry */}
+      <Grid container spacing={2.5} sx={{ mb: 4 }}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card sx={{ height: '100%' }}>
+            <CardContent sx={{ p: 2 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2, color: 'primary.main', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                System Information
+              </Typography>
+              <Grid container spacing={2}>
+                {[
+                  { label: 'OS Family / Version', value: `${device.os_family} (${device.os_version || 'N/A'})` },
+                  { label: 'Processor (CPU)', value: device.cpu_model || 'N/A' },
+                  { label: 'Total RAM', value: fmtBytes(device.ram_bytes) },
+                  { label: 'MAC Address', value: device.mac_address, mono: true },
+                  { label: 'Agent Version', value: device.agent_version },
+                  { label: 'Assignment Policy', value: device.policy_id ? (policies.find(p => p.id === device.policy_id)?.name || device.policy_id) : 'Default Enrollment Policy', bold: true },
+                ].map(({ label, value, mono, bold }) => (
+                  <Grid size={{ xs: 6 }} key={label}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{label}</Typography>
+                    <Typography variant="body2" sx={{ fontFamily: mono ? 'monospace' : undefined, fontWeight: bold ? 700 : undefined, wordBreak: 'break-all' }}>
+                      {value}
+                    </Typography>
+                  </Grid>
+                ))}
+              </Grid>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Card sx={{ height: '100%' }}>
+            <CardContent sx={{ p: 2 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2, color: 'primary.main', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Real-time Status & Telemetry
+              </Typography>
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 6 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Online Status</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 700, color: online ? 'success.main' : 'text.secondary' }}>
+                    {online ? 'Online' : 'Offline'}
+                  </Typography>
+                </Grid>
+                {[
+                  { label: 'Public IP', value: device.status_state?.public_ip || '—' },
+                  { label: 'Active User Context', value: device.status_state?.current_user || '—' },
+                  { label: 'Last Telemetry Check-in', value: device.status_state?.last_seen_at ? new Date(device.status_state.last_seen_at).toLocaleString() : '—' },
+                ].map(({ label, value }) => (
+                  <Grid size={{ xs: 6 }} key={label}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{label}</Typography>
+                    <Typography variant="body2">{value}</Typography>
+                  </Grid>
+                ))}
+
+                <Grid size={{ xs: 12 }}>
+                  <Divider sx={{ my: 0.5 }} />
+                </Grid>
+
+                {[
+                  { label: 'Live CPU Utilization', value: device.status_state?.cpu_usage_percent },
+                  { label: 'Live RAM Utilization', value: device.status_state?.ram_usage_percent }
+                ].map(({ label, value }) => (
+                  <Grid size={{ xs: 6 }} key={label}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                      <Typography variant="caption" color="text.secondary">{label}</Typography>
+                      <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                        {value != null ? `${value.toFixed(1)}%` : '—'}
+                      </Typography>
+                    </Box>
+                    <LinearProgress
+                      variant="determinate"
+                      value={value || 0}
+                      color={(value || 0) > 85 ? 'error' : 'primary'}
+                      sx={{ height: 5, borderRadius: 2.5, bgcolor: 'rgba(19,54,138,0.05)' }}
+                    />
+                  </Grid>
+                ))}
+              </Grid>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+
+      {/* Tabs Layout */}
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', borderBottom: '1px solid rgba(19, 54, 138, 0.08)', mb: 2.5, gap: 1.5 }}>
+        <Tabs
+          value={activeTab}
+          onChange={(_, tab) => setActiveTab(tab)}
+          sx={{
+            minHeight: 36,
+            '& .MuiTab-root': {
+              color: 'text.secondary',
+              fontWeight: 600,
+              fontSize: '0.75rem',
+              py: 0.5,
+              minHeight: 36,
+            },
+            '& .Mui-selected': { color: '#13368A !important' },
+            '& .MuiTabs-indicator': { bgcolor: '#13368A' },
+          }}
+        >
+          <Tab icon={<Assessment sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label="Applications Used" />
+          <Tab icon={<Language sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label="Websites Visited" />
+          <Tab icon={<CameraAlt sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Screenshots (${screenshots.length})`} />
+          <Tab icon={<TrendingUp sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Alerts (${alerts.length})`} />
+        </Tabs>
+
+        {/* Timeframe filter for charts (only visible on Apps/Sites tabs) */}
+        {(activeTab === 0 || activeTab === 1) && (
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, mt: { xs: 1, sm: 0 }, flexWrap: 'wrap' }}>
+            <FormControl size="small" sx={{ minWidth: 110 }}>
+              <InputLabel>Timeframe</InputLabel>
+              <Select
+                value={timeframe}
+                label="Timeframe"
+                onChange={(e) => handleTimeframeChange(e.target.value)}
+                disabled={!!(startDate && endDate)}
+              >
+                <MenuItem value="1">Last Hour</MenuItem>
+                <MenuItem value="4">Last 4 Hours</MenuItem>
+                <MenuItem value="8">Last 8 Hours</MenuItem>
+                <MenuItem value="24">Last 24 Hours</MenuItem>
+                <MenuItem value="48">Last 48 Hours</MenuItem>
+                <MenuItem value="168">Last 7 Days</MenuItem>
+                <MenuItem value="custom">Custom...</MenuItem>
+              </Select>
+            </FormControl>
+            {timeframe === 'custom' && !startDate && (
+              <TextField
+                size="small"
+                label="Hours"
+                type="number"
+                value={customHours}
+                onChange={(e) => {
+                  setCustomHours(e.target.value);
+                  const val = parseInt(e.target.value, 10);
+                  if (val > 0) setHours(val);
+                }}
+                sx={{ width: 75 }}
+                slotProps={{ htmlInput: { min: 1 } }}
+              />
+            )}
+
+            {/* Divider */}
+            <Box sx={{ height: 28, width: '1px', bgcolor: 'divider', mx: 0.25 }} />
+
+            {/* Date range pickers */}
+            <TextField
+              size="small"
+              label="From"
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              sx={{ width: 140 }}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <TextField
+              size="small"
+              label="To"
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              sx={{ width: 140 }}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+
+            {startDate ? (
+              <>
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={() => fetchDeviceData(true, endDate ? { startDate, endDate } : { startDate, endDate: '' })}
+                  sx={{ height: 35, px: 2, bgcolor: '#13368A' }}
+                >
+                  Apply
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => { setStartDate(''); setEndDate(''); fetchDeviceData(true); }}
+                  sx={{ height: 35 }}
+                >
+                  Clear
+                </Button>
+              </>
+            ) : (
+              <Button size="small" variant="outlined" onClick={() => fetchDeviceData(true)} sx={{ height: 35 }}>
+                Apply
+              </Button>
+            )}
+          </Box>
+        )}
+      </Box>
+
+      {/* Tab Panels */}
+      {activeTab === 0 && (
+        <Grid container spacing={2.5}>
+          {/* Top apps charts */}
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Card>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2, color: 'text.secondary' }}>
+                  Top Apps (Minutes Used)
+                </Typography>
+                {chartAppsData.length === 0 ? (
+                  <Box sx={{ py: 6, textTransform: 'none', textAlign: 'center' }}>
+                    <Typography color="text.secondary">No software analytics detected in this timeframe.</Typography>
+                  </Box>
+                ) : (
+                  <Box sx={{ width: '100%', height: 260 }}>
+                    <ResponsiveContainer>
+                      <BarChart data={chartAppsData} layout="vertical" margin={{ left: 10, right: 10, top: 5, bottom: 5 }}>
+                        <XAxis type="number" stroke="#94A3B8" fontSize={10} />
+                        <YAxis dataKey="name" type="category" stroke="#94A3B8" fontSize={9} width={90} />
+                        <ChartTooltip formatter={(value) => [`${value} min`, 'Duration']} contentStyle={{ fontSize: '11px', borderRadius: '6px' }} />
+                        <Bar dataKey="duration" radius={[0, 4, 4, 0]}>
+                          {chartAppsData.map((entry, index) => (
+                            <rect
+                              key={`cell-${index}`}
+                              fill={PRODUCTIVITY_COLORS[entry.productivity] || PRODUCTIVITY_COLORS.Neutral}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </Box>
+                )}
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Recent App Logs */}
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Card>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.secondary' }}>
+                  Recent Application Logs
+                </Typography>
+                <TableContainer sx={{ maxHeight: 300, overflowY: 'auto' }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Application</TableCell>
+                        <TableCell>Window Title</TableCell>
+                        <TableCell>Category</TableCell>
+                        <TableCell>Start Time</TableCell>
+                        <TableCell>Duration</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {recentApps.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                            No application logs recorded.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        recentApps.map((log) => (
+                          <TableRow key={log.id} hover>
+                            <TableCell sx={{ fontWeight: 600 }}>{log.app_name}</TableCell>
+                            <TableCell sx={{ color: 'text.secondary', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {log.window_title || '—'}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                label={log.productivity_status}
+                                size="small"
+                                sx={{
+                                  height: 16, fontSize: '0.62rem',
+                                  bgcolor: `${PRODUCTIVITY_COLORS[log.productivity_status]}12`,
+                                  color: PRODUCTIVITY_COLORS[log.productivity_status],
+                                  fontWeight: 700
+                                }}
+                              />
+                            </TableCell>
+                            <TableCell sx={{ color: 'text.secondary' }}>
+                              {new Date(log.start_time).toLocaleString()}
+                            </TableCell>
+                            <TableCell>{formatDuration(log.duration_seconds)}</TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      )}
+
+      {activeTab === 1 && (
+        <Grid container spacing={2.5}>
+          {/* Top Sites Charts */}
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Card>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2, color: 'text.secondary' }}>
+                  Top Domains Visited (Minutes Used)
+                </Typography>
+                {chartSitesData.length === 0 ? (
+                  <Box sx={{ py: 6, textTransform: 'none', textAlign: 'center' }}>
+                    <Typography color="text.secondary">No browsing records detected in this timeframe.</Typography>
+                  </Box>
+                ) : (
+                  <Box sx={{ width: '100%', height: 260 }}>
+                    <ResponsiveContainer>
+                      <BarChart data={chartSitesData} layout="vertical" margin={{ left: 10, right: 10, top: 5, bottom: 5 }}>
+                        <XAxis type="number" stroke="#94A3B8" fontSize={10} />
+                        <YAxis dataKey="name" type="category" stroke="#94A3B8" fontSize={9} width={100} />
+                        <ChartTooltip formatter={(value) => [`${value} min`, 'Time Spent']} contentStyle={{ fontSize: '11px', borderRadius: '6px' }} />
+                        <Bar dataKey="duration" radius={[0, 4, 4, 0]}>
+                          {chartSitesData.map((entry, index) => (
+                            <rect
+                              key={`cell-${index}`}
+                              fill={PRODUCTIVITY_COLORS[entry.productivity] || PRODUCTIVITY_COLORS.Neutral}
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </Box>
+                )}
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Recent Browser Logs */}
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Card>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.secondary' }}>
+                  Recent Browsing Logs
+                </Typography>
+                <TableContainer sx={{ maxHeight: 300, overflowY: 'auto' }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Domain</TableCell>
+                        <TableCell>Browser</TableCell>
+                        <TableCell>Productivity</TableCell>
+                        <TableCell>Start Time</TableCell>
+                        <TableCell>Duration</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {recentSites.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                            No browser logs recorded.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        recentSites.map((log) => (
+                          <TableRow key={log.id} hover>
+                            <TableCell>
+                              <Tooltip title={log.url}>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'primary.main', textDecoration: 'none', cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }} onClick={() => window.open(log.url, '_blank')}>
+                                  {log.domain}
+                                </Typography>
+                              </Tooltip>
+                            </TableCell>
+                            <TableCell sx={{ color: 'text.secondary' }}>{log.browser_name}</TableCell>
+                            <TableCell>
+                              <Chip
+                                label={log.productivity_status}
+                                size="small"
+                                sx={{
+                                  height: 16, fontSize: '0.62rem',
+                                  bgcolor: `${PRODUCTIVITY_COLORS[log.productivity_status]}12`,
+                                  color: PRODUCTIVITY_COLORS[log.productivity_status],
+                                  fontWeight: 700
+                                }}
+                              />
+                            </TableCell>
+                            <TableCell sx={{ color: 'text.secondary' }}>
+                              {new Date(log.start_time).toLocaleString()}
+                            </TableCell>
+                            <TableCell>{formatDuration(log.duration_seconds)}</TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      )}
+
+      {activeTab === 2 && (
+        <Card>
+          <CardContent sx={{ p: 2 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 2, color: 'text.secondary' }}>
+              Recent Desktop Screenshots
+            </Typography>
+            {screenshots.length === 0 ? (
+              <Box sx={{ py: 8, textAlign: 'center' }}>
+                <Typography color="text.secondary">No screenshots captured yet for this device.</Typography>
+              </Box>
+            ) : (
+              <Grid container spacing={2}>
+                {screenshots.map((shot) => (
+                  <Grid key={shot.id} size={{ xs: 12, sm: 6, md: 3, lg: 2 }}>
+                    <Card sx={{
+                      position: 'relative', border: '1px solid rgba(19,54,138,0.06)', overflow: 'hidden', cursor: 'pointer',
+                      '&:hover .zoom-overlay': { opacity: 1 }
+                    }} onClick={() => setLightbox(shot)}>
+                      <Box sx={{ position: 'relative', pt: '56.25%', bgcolor: '#000' }}>
+                        <Box component="img" src={shot.url} sx={{
+                          position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover',
+                          filter: shot.blur_level > 0 ? `blur(${shot.blur_level}px)` : undefined
+                        }} />
+                        <Box className="zoom-overlay" sx={{
+                          position: 'absolute', top: 0, left: 0, width: '100%', height: '100%',
+                          bgcolor: 'rgba(19,54,138,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          opacity: 0, transition: 'opacity 0.2s ease'
+                        }}>
+                          <ZoomIn sx={{ color: '#fff', fontSize: 32 }} />
+                        </Box>
+                      </Box>
+                      <Box sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                        <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.62rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {shot.user_identity}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.58rem' }}>
+                          {new Date(shot.captured_at).toLocaleTimeString()}
+                        </Typography>
+                      </Box>
+                    </Card>
+                  </Grid>
+                ))}
+              </Grid>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 3 && (
+        <Card>
+          <CardContent sx={{ p: 2 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.secondary' }}>
+              Security & Activity Alerts History
+            </Typography>
+            <TableContainer sx={{ maxHeight: 400, overflowY: 'auto' }}>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Severity</TableCell>
+                    <TableCell>Alert Description</TableCell>
+                    <TableCell>Trigger Category</TableCell>
+                    <TableCell>Created At</TableCell>
+                    <TableCell>Status</TableCell>
+                    <TableCell align="right">Action</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {alerts.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} align="center" sx={{ py: 6 }}>
+                        No alerts detected for this device endpoint.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    alerts.map((a) => (
+                      <TableRow key={a.id} hover>
+                        <TableCell>
+                          <Chip
+                            label={a.severity}
+                            size="small"
+                            sx={{
+                              bgcolor: `${SEVERITY_STYLE[a.severity]?.bg || 'rgba(100,116,139,0.08)'}`,
+                              color: SEVERITY_STYLE[a.severity]?.color || '#64748B',
+                              fontWeight: 700, fontSize: '0.6rem', height: 16
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>{a.title}</Typography>
+                          <Typography variant="caption" color="text.secondary">{a.description}</Typography>
+                        </TableCell>
+                        <TableCell sx={{ color: 'text.secondary', fontSize: '0.68rem' }}>{a.type}</TableCell>
+                        <TableCell sx={{ color: 'text.secondary' }}>
+                          {new Date(a.created_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={a.resolved ? 'Resolved' : 'Active'}
+                            size="small"
+                            color={a.resolved ? 'success' : 'error'}
+                            variant="outlined"
+                            sx={{ fontSize: '0.58rem', height: 16 }}
+                          />
+                        </TableCell>
+                        <TableCell align="right">
+                          {!a.resolved && (
+                            <Button
+                              variant="contained"
+                              color="success"
+                              size="small"
+                              onClick={() => handleResolveAlert(a.id)}
+                              sx={{ py: 0.15, px: 0.5, fontSize: '0.55rem', height: 20 }}
+                            >
+                              Resolve
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Approval Dialog */}
+      <Dialog open={approvalDialogOpen} onClose={() => setApprovalDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700 }}>Approve Device Enrollment</DialogTitle>
+        <DialogContent dividers sx={{ p: 2 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Assign a monitoring policy to apply to endpoint <strong>{device.hostname}</strong> before approving:
+          </Typography>
+          <FormControl fullWidth size="small">
+            <InputLabel>Monitoring Policy</InputLabel>
+            <Select
+              value={approvalPolicyId}
+              label="Monitoring Policy"
+              onChange={(e) => setApprovalPolicyId(e.target.value)}
+            >
+              <MenuItem value=""><em>Default Policy</em></MenuItem>
+              {policies.map(p => (
+                <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button variant="outlined" onClick={() => setApprovalDialogOpen(false)}>
+            Cancel
+          </Button>
+          <Button variant="contained" color="success" onClick={handleApprove}>
+            Approve Device
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Lightbox Dialog */}
+      {lightbox && (
+        <Dialog open={!!lightbox} onClose={() => setLightbox(null)} maxWidth="lg" fullWidth>
+          <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+              Device Screenshot Analysis
+            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Tooltip title="Download Original">
+                <IconButton size="small" onClick={() => window.open(lightbox.url, '_blank')} sx={{ color: 'text.secondary' }}>
+                  <Download fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <IconButton onClick={() => setLightbox(null)} size="small" sx={{ color: 'text.secondary' }}>
+                <Close fontSize="small" />
+              </IconButton>
+            </Box>
+          </DialogTitle>
+          <DialogContent sx={{ p: 0, bgcolor: '#0d1117', lineHeight: 0 }}>
+            <Box component="img" src={lightbox.url} sx={{
+              width: '100%', maxHeight: '70vh', objectFit: 'contain', display: 'block',
+              filter: lightbox.blur_level > 0 ? `blur(${lightbox.blur_level}px)` : undefined
+            }} />
+          </DialogContent>
+          <Box sx={{ px: 2.5, py: 1.5, display: 'flex', gap: 3, flexWrap: 'wrap', borderTop: '1px solid rgba(0,0,0,0.08)' }}>
+            {[
+              { icon: <Person sx={{ fontSize: 13, color: '#8B5CF6' }} />, label: lightbox.user_identity },
+              { icon: <Computer sx={{ fontSize: 13, color: '#13368A' }} />, label: lightbox.device_hostname },
+              { icon: <AccessTime sx={{ fontSize: 13, color: '#10B981' }} />, label: new Date(lightbox.captured_at).toLocaleString() }
+            ].map(({ icon, label }) => (
+              <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                {icon}
+                <Typography variant="caption" color="text.secondary">{label}</Typography>
+              </Box>
+            ))}
+          </Box>
+        </Dialog>
+      )}
+    </Box>
+  );
+}

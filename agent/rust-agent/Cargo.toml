@@ -1,0 +1,65 @@
+[package]
+name = "emp-agent"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "emp-agent"
+path = "src/main.rs"
+
+[[bin]]
+name = "emp-uninstall"
+path = "src/bin/uninstall.rs"
+
+[dependencies]
+# Async Runtime
+tokio = { version = "1.37.0", features = ["full"] }
+
+# Serialization
+serde = { version = "1.0.201", features = ["derive"] }
+serde_json = "1.0.117"
+
+# Network client
+reqwest = { version = "0.12.4", features = ["json", "multipart"] }
+
+# WebSockets for Chrome Extension Bridge
+tokio-tungstenite = "0.21.0"
+futures-util = "0.3.30"
+
+# Local Cache Database
+rusqlite = { version = "0.31.0", features = ["bundled"] }
+
+# System Statistics (CPU, Memory, hostname, etc.)
+sysinfo = "0.30.12"
+
+# Date and Time
+chrono = { version = "0.4.38", features = ["serde"] }
+
+# Image manipulation (Screenshots encoding)
+image = { version = "0.25.1", default-features = false, features = ["jpeg"] }
+
+# Logging to file
+log = "0.4"
+simplelog = "0.12"
+
+# Windows Specific APIs
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3.9", features = [
+    "winuser",
+    "winbase",
+    "processthreadsapi",
+    "libloaderapi",
+    "sysinfoapi",
+    "minwindef",
+    "windef",
+    "impl-default",
+    "wingdi",
+    "wincon",
+    "shellapi",
+    "securitybaseapi",
+    "handleapi",
+    "winnt",
+    "synchapi",
+    "errhandlingapi",
+    "winerror"
+] }

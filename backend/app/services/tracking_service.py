@@ -1,0 +1,165 @@
+from datetime import datetime
+import os
+from typing import List, Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from uuid import UUID
+from fastapi import UploadFile
+
+from app.repositories.log_repository import LogRepository
+from app.repositories.device_repository import DeviceRepository
+from app.models.log import Heartbeat, Screenshot, Alert
+from app.core.config import settings
+
+class TrackingService:
+    def __init__(self, db: AsyncSession):
+        self.log_repo = LogRepository(db)
+        self.device_repo = DeviceRepository(db)
+
+    async def register_heartbeat(self, device_id: UUID, payload: dict) -> Heartbeat:
+        # Update device status tracking online status
+        await self.device_repo.update_device_status(
+            device_id=device_id,
+            is_online=True,
+            current_user=payload.get("active_user"),
+            cpu_usage=payload.get("cpu_usage"),
+            ram_usage=payload.get("ram_usage"),
+            disk_usage=payload.get("disk_usage"),
+            public_ip=payload.get("network_ip")
+        )
+        
+        # Save historical heartbeat entry
+        return await self.log_repo.create_heartbeat(device_id, payload)
+
+    async def log_applications(self, device_id: UUID, logs: List[dict]) -> None:
+        # Check policy for productivity classification and alert triggers
+        from app.services.device_service import DeviceService
+        device_service = DeviceService(self.device_repo.db)
+        try:
+            policy = await device_service.get_device_policy(device_id)
+        except Exception:
+            policy = None
+
+        prod_apps = [p.lower() for p in (policy.productive_applications or [])] if policy else []
+        unprod_apps = [u.lower() for u in (policy.unproductive_applications or policy.blacklisted_applications or [])] if policy else []
+        neutral_apps = [n.lower() for n in (policy.neutral_applications or [])] if policy else []
+
+        for log in logs:
+            app_name = (log.get("app_name") or "").lower()
+            if any(p in app_name or app_name in p for p in prod_apps):
+                log["productivity_status"] = "Productive"
+            elif any(u in app_name or app_name in u for u in unprod_apps):
+                log["productivity_status"] = "Unproductive"
+            elif any(n in app_name or app_name in n for n in neutral_apps):
+                log["productivity_status"] = "Neutral"
+            else:
+                log["productivity_status"] = log.get("productivity_status") or "Neutral"
+
+        # Save application logs
+        await self.log_repo.create_application_logs(device_id, logs)
+        
+        # Check alerts for prohibited apps
+        if policy and unprod_apps:
+            for log in logs:
+                app_name = log.get("app_name", "").lower()
+                for blacklisted in unprod_apps:
+                    if blacklisted in app_name:
+                        # Trigger warning alert
+                        await self.log_repo.create_alert(device_id, {
+                            "alert_type": "Unauthorized Software",
+                            "severity": "High",
+                            "title": f"Unauthorized App Used: {log.get('app_name')}",
+                            "description": f"User {log.get('user_identity')} ran unauthorized program: {log.get('executable_path')}"
+                        })
+
+    async def log_browsing(self, device_id: UUID, logs: List[dict]) -> None:
+        # Check policy for productivity classification and alert triggers
+        from app.services.device_service import DeviceService
+        device_service = DeviceService(self.device_repo.db)
+        try:
+            policy = await device_service.get_device_policy(device_id)
+        except Exception:
+            policy = None
+
+        prod_sites = [p.lower() for p in (policy.productive_websites or [])] if policy else []
+        unprod_sites = [u.lower() for u in (policy.unproductive_websites or policy.blacklisted_websites or [])] if policy else []
+        neutral_sites = [n.lower() for n in (policy.neutral_websites or [])] if policy else []
+
+        for log in logs:
+            domain = (log.get("domain") or "").lower()
+            url = (log.get("url") or "").lower()
+            if any(p in domain or p in url for p in prod_sites):
+                log["productivity_status"] = "Productive"
+            elif any(u in domain or u in url for u in unprod_sites):
+                log["productivity_status"] = "Unproductive"
+            elif any(n in domain or n in url for n in neutral_sites):
+                log["productivity_status"] = "Neutral"
+            else:
+                log["productivity_status"] = log.get("productivity_status") or "Neutral"
+
+        # Save browser logs
+        await self.log_repo.create_browser_logs(device_id, logs)
+        
+        # Check alerts for prohibited sites
+        if policy and unprod_sites:
+            for log in logs:
+                domain = log.get("domain", "").lower()
+                url = log.get("url", "").lower()
+                for blacklisted in unprod_sites:
+                    if blacklisted in domain or blacklisted in url:
+                        # Trigger alert
+                        await self.log_repo.create_alert(device_id, {
+                            "alert_type": "Blacklisted Website",
+                            "severity": "Medium",
+                            "title": f"Blacklisted Domain Visited: {log.get('domain')}",
+                            "description": f"User {log.get('user_identity')} visited unauthorized URL: {log.get('url')}"
+                        })
+
+    async def log_idleness(self, device_id: UUID, logs: List[dict]) -> None:
+        await self.log_repo.create_idle_logs(device_id, logs)
+        
+        # Raise alert if idle duration exceeds 30 minutes (1800s)
+        for log in logs:
+            if log.get("duration_seconds", 0) > 1800:
+                await self.log_repo.create_alert(device_id, {
+                    "alert_type": "Excessive Idle Time",
+                    "severity": "Medium",
+                    "title": f"Excessive Idle Detected",
+                    "description": f"User {log.get('user_identity')} was idle for {log.get('duration_seconds') // 60} minutes."
+                })
+
+    async def save_screenshot(
+        self, 
+        device_id: UUID, 
+        user_identity: str, 
+        trigger_type: str, 
+        blur_level: int,
+        captured_at: datetime,
+        file: UploadFile
+    ) -> Screenshot:
+        # Determine path: storage/screenshots/{device_id}/{date}/
+        date_str = captured_at.strftime("%Y-%m-%d")
+        dir_path = os.path.join(settings.STORAGE_PATH, "screenshots", str(device_id), date_str)
+        os.makedirs(dir_path, exist_ok=True)
+        
+        import uuid
+        filename = f"{captured_at.strftime('%H-%M-%S')}_{uuid.uuid4().hex[:8]}.jpg"
+        file_path = os.path.join(dir_path, filename)
+        
+        # Save screenshot file
+        contents = await file.read()
+        file_size = len(contents)
+        with open(file_path, "wb") as f:
+            f.write(contents)
+            
+        # Store relative file path in DB for abstraction
+        relative_path = os.path.relpath(file_path, settings.STORAGE_PATH)
+        
+        # Save DB record
+        return await self.log_repo.create_screenshot_record(device_id, {
+            "user_identity": user_identity,
+            "captured_at": captured_at,
+            "storage_path": relative_path.replace("\\", "/"), # Normalize path separators
+            "file_size_bytes": file_size,
+            "trigger_type": trigger_type,
+            "blur_level": blur_level
+        })

@@ -1,0 +1,183 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List
+from uuid import UUID
+
+from app.db.session import get_db
+from app.services.auth_service import AuthService
+from app.schemas.auth import (
+    LoginRequest, RefreshRequest, TokenResponse,
+    UserCreate, UserResponse, UserDeactivate,
+    OrgCreate, OrgResponse, DepartmentCreate, DepartmentResponse, TeamCreate, TeamResponse,
+)
+from app.api.dependencies import get_current_active_user, SuperAdminChecker, AdminOrAboveChecker
+from app.models.user import User
+import app.audit as audit
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+_superadmin = SuperAdminChecker()
+_admin_or_above = AdminOrAboveChecker()
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(request: Request, login_data: LoginRequest, db: AsyncSession = Depends(get_db)):
+    auth_service = AuthService(db)
+    ip_addr = request.client.host if request.client else None
+    user = await auth_service.authenticate_user(login_data)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user_agent = request.headers.get("user-agent")
+    tokens = await auth_service.issue_tokens(user.id, ip_address=ip_addr, user_agent=user_agent)
+    await audit.record(db, user_id=user.id, action="USER_LOGIN", entity_affected="User",
+                       details={"email": user.email, "user_agent": user_agent}, ip_address=ip_addr)
+    return tokens
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(refresh_data: RefreshRequest, db: AsyncSession = Depends(get_db)):
+    auth_service = AuthService(db)
+    return await auth_service.refresh_tokens(refresh_data.refresh_token)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(refresh_data: RefreshRequest, db: AsyncSession = Depends(get_db)):
+    auth_service = AuthService(db)
+    await auth_service.logout_user(refresh_data.refresh_token)
+    return None
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: User = Depends(get_current_active_user)):
+    # Attach resolved permissions from custom role
+    perms = current_user.custom_role.permissions if current_user.custom_role else {}
+    data = UserResponse.model_validate(current_user)
+    data.permissions = perms
+    return data
+
+
+# ──────────────────────────────────────────────
+# User registration — requires SuperAdmin or Admin
+# ──────────────────────────────────────────────
+
+@router.post("/register", response_model=UserResponse)
+async def register(
+    request: Request,
+    user_data: UserCreate,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    SuperAdmin: can create any user in any org (including Admin accounts).
+    Admin: can only create users in their own org; role must not be SuperAdmin/Admin.
+    """
+    auth_service = AuthService(db)
+    user = await auth_service.register_user(user_data, caller=current_user)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(db, user_id=current_user.id, action="USER_CREATED", entity_affected="User",
+                       details={"new_user_email": user.email, "role": user.role}, ip_address=ip_addr)
+    return user
+
+
+# ──────────────────────────────────────────────
+# List users in caller's organization
+# ──────────────────────────────────────────────
+
+@router.get("/users", response_model=List[UserResponse])
+async def list_org_users(
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns all users belonging to the caller's organization (or all users for SuperAdmin)."""
+    auth_service = AuthService(db)
+    users = await auth_service.list_users(caller=current_user)
+    result = []
+    for u in users:
+        item = UserResponse.model_validate(u)
+        item.permissions = u.custom_role.permissions if u.custom_role else {}
+        item.organization_name = u.organization.name if u.organization else None
+        result.append(item)
+    return result
+
+
+@router.patch("/users/{user_id}/status", response_model=UserResponse)
+async def set_user_status(
+    request: Request,
+    user_id: UUID,
+    payload: UserDeactivate,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Activate or deactivate a user account within the caller's org."""
+    auth_service = AuthService(db)
+    user = await auth_service.set_user_active(user_id, payload.is_active, caller=current_user)
+    ip_addr = request.client.host if request.client else None
+    action = "USER_ACTIVATED" if payload.is_active else "USER_DEACTIVATED"
+    await audit.record(db, user_id=current_user.id, action=action, entity_affected="User",
+                       details={"target_user_id": str(user_id), "target_email": user.email}, ip_address=ip_addr)
+    return user
+
+
+# ──────────────────────────────────────────────
+# Organizations — SuperAdmin only for create/list all
+# ──────────────────────────────────────────────
+
+@router.post("/organizations", response_model=OrgResponse)
+async def create_organization(
+    request: Request,
+    org_data: OrgCreate,
+    current_user: User = Depends(_superadmin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Only SuperAdmin can create new organizations."""
+    auth_service = AuthService(db)
+    org = await auth_service.create_organization(org_data.name)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(db, user_id=current_user.id, action="ORG_CREATED", entity_affected="Organization",
+                       details={"org_name": org_data.name, "org_id": str(org.id)}, ip_address=ip_addr)
+    return org
+
+
+@router.get("/organizations", response_model=List[OrgResponse])
+async def list_organizations(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    SuperAdmin sees all organizations.
+    Admin sees only their own organization.
+    """
+    auth_service = AuthService(db)
+    return await auth_service.list_organizations(caller=current_user)
+
+
+# ──────────────────────────────────────────────
+# Departments & Teams
+# ──────────────────────────────────────────────
+
+@router.post("/departments", response_model=DepartmentResponse)
+async def create_department(
+    dept_data: DepartmentCreate,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    # Admin can only create departments in their own org
+    org_id = dept_data.organization_id
+    if current_user.role == "Admin" and org_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Cannot create departments in another organization.")
+    return await auth_service.create_department(org_id, dept_data.name)
+
+
+@router.post("/teams", response_model=TeamResponse)
+async def create_team(
+    team_data: TeamCreate,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    return await auth_service.create_team(team_data.department_id, team_data.name)

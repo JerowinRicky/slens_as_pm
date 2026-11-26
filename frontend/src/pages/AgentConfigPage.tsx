@@ -1,0 +1,812 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box, Card, CardContent, Typography, TextField, Button, Grid,
+  FormControl, InputLabel, Select, MenuItem, FormControlLabel, Switch,
+  Alert, CircularProgress, Divider, Chip, Tooltip, IconButton,
+  Dialog, DialogTitle, DialogContent, DialogActions, LinearProgress,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Skeleton
+} from '@mui/material';
+import {
+  Build, Download, Email, ContentCopy, CheckCircle,
+  CloudDone, Computer, Send, History, Close
+} from '@mui/icons-material';
+import { useAuth } from '../context/AuthContext';
+import {
+  getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail,
+  getOrgUsers, getAgentBuildHistory, getLatestAgentBuild,
+  type Organization, type UserAccount, type AgentBuildResult
+} from '../services/empApi';
+
+export default function AgentConfigPage() {
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SuperAdmin';
+
+  // Organizations
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [selectedOrgId, setSelectedOrgId] = useState<string>('');
+  const [enrollmentToken, setEnrollmentToken] = useState<string>('');
+  const [tokenCopied, setTokenCopied] = useState(false);
+
+  // Configuration Fields
+  const defaultBackend = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : window.location.origin;
+
+  const [backendUrl, setBackendUrl] = useState(defaultBackend);
+  const [updateInterval, setUpdateInterval] = useState(60);
+  const [idleThreshold, setIdleThreshold] = useState(300);
+  const [captureScreenshots, setCaptureScreenshots] = useState(true);
+  const [screenshotInterval, setScreenshotInterval] = useState(300);
+  const [wsBridgePort, setWsBridgePort] = useState(5005);
+  const [compileBinary, setCompileBinary] = useState(false);
+  const [buildMode, setBuildMode] = useState<'debug' | 'release'>('debug');
+  const [showLogDialog, setShowLogDialog] = useState(false);
+
+  // Build state
+  const [building, setBuilding] = useState(false);
+  const [buildStep, setBuildStep] = useState<string>('');
+  const [buildResult, setBuildResult] = useState<AgentBuildResult | null>(null);
+  const [buildError, setBuildError] = useState('');
+
+  // History state
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [buildHistory, setBuildHistory] = useState<AgentBuildResult[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Email dialog state
+  const [mailDialogOpen, setMailDialogOpen] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState('');
+  const [recipientName, setRecipientName] = useState('');
+  const [customMessage, setCustomMessage] = useState('');
+  const [sendingMail, setSendingMail] = useState(false);
+  const [mailSuccess, setMailSuccess] = useState('');
+  const [mailError, setMailError] = useState('');
+
+  // Org Users for auto-completion
+  const [orgUsers, setOrgUsers] = useState<UserAccount[]>([]);
+
+  useEffect(() => {
+    loadOrganizations();
+  }, []);
+
+  useEffect(() => {
+    if (selectedOrgId) {
+      loadEnrollmentToken(selectedOrgId);
+      loadOrgUsers();
+      loadLatestBuild(selectedOrgId);
+    }
+  }, [selectedOrgId]);
+
+  const loadLatestBuild = async (orgId: string) => {
+    try {
+      const res = await getLatestAgentBuild(orgId);
+      if (res.data) {
+        setBuildResult(res.data);
+      }
+    } catch (err) {
+      // No builds found yet
+    }
+  };
+
+  const handleOpenHistory = async () => {
+    setHistoryOpen(true);
+    setLoadingHistory(true);
+    try {
+      const res = await getAgentBuildHistory(selectedOrgId);
+      setBuildHistory(res.data);
+    } catch (err) {
+      console.error('Failed to load build history', err);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const loadOrganizations = async () => {
+    try {
+      const res = await getOrganizations();
+      setOrgs(res.data);
+      if (res.data.length > 0) {
+        // SuperAdmin can pick; regular Admin defaults to their own org
+        const initialOrg = isSuperAdmin
+          ? res.data[0].id
+          : (res.data.find(o => o.id === user?.organization_id)?.id || res.data[0].id);
+        setSelectedOrgId(initialOrg);
+      }
+    } catch (err) {
+      console.error('Failed to load organizations', err);
+    }
+  };
+
+  const loadEnrollmentToken = async (orgId: string) => {
+    try {
+      const res = await getEnrollmentToken(orgId);
+      setEnrollmentToken(res.data.enrollment_token);
+    } catch (err) {
+      console.error('Failed to fetch enrollment token', err);
+    }
+  };
+
+  const loadOrgUsers = async () => {
+    try {
+      const res = await getOrgUsers();
+      setOrgUsers(res.data);
+    } catch (err) {
+      console.error('Failed to load users', err);
+    }
+  };
+
+  const copyTokenToClipboard = () => {
+    if (!enrollmentToken) return;
+    navigator.clipboard.writeText(enrollmentToken);
+    setTokenCopied(true);
+    setTimeout(() => setTokenCopied(false), 2500);
+  };
+
+  const handleBuildAgent = async () => {
+    setBuilding(true);
+    setBuildError('');
+    setBuildResult(null);
+
+    try {
+      setBuildStep('Validating organization enrollment token...');
+      await new Promise(r => setTimeout(r, 200));
+
+      if (compileBinary) {
+        setBuildStep(`Compiling Rust Agent using Cargo (${buildMode} mode)...`);
+      } else {
+        setBuildStep('Staging pre-compiled binary into isolated sandbox...');
+      }
+
+      const res = await packageAgent({
+        organization_id: selectedOrgId,
+        backend_url: backendUrl,
+        update_interval_seconds: updateInterval,
+        idle_threshold_seconds: idleThreshold,
+        capture_screenshots: captureScreenshots,
+        screenshot_interval_seconds: screenshotInterval,
+        ws_bridge_port: wsBridgePort,
+        compile_binary: compileBinary,
+        build_mode: buildMode,
+      });
+
+      setBuildResult(res.data);
+      setBuildStep('Build completed successfully!');
+    } catch (err: any) {
+      setBuildError(err.response?.data?.detail || 'Failed to build agent package. Ensure Cargo is available and backend is restarted.');
+    } finally {
+      setBuilding(false);
+    }
+  };
+
+  const handleDownload = () => {
+    if (!buildResult) return;
+    window.location.href = buildResult.download_url;
+  };
+
+  const handleDownloadExe = () => {
+    if (!buildResult) return;
+    const exeUrl = buildResult.exe_download_url || buildResult.download_url.replace('/download/', '/download-exe/');
+    window.location.href = exeUrl;
+  };
+
+  const openSendMailDialog = () => {
+    setMailSuccess('');
+    setMailError('');
+    setMailDialogOpen(true);
+  };
+
+  const handleSendMail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!buildResult || !recipientEmail) return;
+
+    setSendingMail(true);
+    setMailSuccess('');
+    setMailError('');
+
+    try {
+      const res = await sendAgentMail({
+        build_id: buildResult.build_id,
+        recipient_email: recipientEmail,
+        recipient_name: recipientName || 'Team Member',
+        custom_message: customMessage || undefined,
+      });
+
+      setMailSuccess(res.data.message || 'Email sent successfully!');
+      setTimeout(() => {
+        setMailDialogOpen(false);
+        setRecipientEmail('');
+        setRecipientName('');
+        setCustomMessage('');
+      }, 2000);
+    } catch (err: any) {
+      setMailError(err.response?.data?.detail || 'Failed to send email. Ensure Mail settings are configured in Settings.');
+    } finally {
+      setSendingMail(false);
+    }
+  };
+
+  const selectedOrg = orgs.find(o => o.id === selectedOrgId);
+
+  return (
+    <Box sx={{ p: 2 }}>
+      {/* Header */}
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+        <Box>
+          <Typography variant="h5" sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Build sx={{ fontSize: 26 }} />
+            Agent Configuration & Build
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Configure, generate, and distribute tailored Windows monitoring agent packages for your organization.
+          </Typography>
+        </Box>
+        <Tooltip title="View past builds for this organization">
+          <Button
+            variant="outlined"
+            startIcon={<History />}
+            onClick={handleOpenHistory}
+            sx={{
+              borderColor: 'rgba(19, 54, 138, 0.25)',
+              color: '#13368A',
+              fontWeight: 600,
+              '&:hover': { borderColor: '#13368A', bgcolor: 'rgba(19, 54, 138, 0.04)' }
+            }}
+          >
+            Build History
+          </Button>
+        </Tooltip>
+      </Box>
+
+      <Grid container spacing={3}>
+        {/* Left Column: Organization & Config */}
+        <Grid size={{ xs: 12, md: 7 }}>
+          <Card sx={{ mb: 3 }}>
+            <CardContent sx={{ p: 3 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 2 }}>
+                1. Target Organization & Enrollment
+              </Typography>
+
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12 }}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Select Organization</InputLabel>
+                    <Select
+                      label="Select Organization"
+                      value={selectedOrgId}
+                      disabled={!isSuperAdmin && orgs.length <= 1}
+                      onChange={(e) => setSelectedOrgId(e.target.value)}
+                    >
+                      {orgs.map(org => (
+                        <MenuItem key={org.id} value={org.id}>
+                          {org.name} {org.id === user?.organization_id ? '(Your Organization)' : ''}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+
+                <Grid size={{ xs: 12 }}>
+                  <Box sx={{ bgcolor: 'rgba(19, 54, 138, 0.04)', border: '1px solid rgba(19, 54, 138, 0.12)', borderRadius: 2, p: 2 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700, color: '#13368A', textTransform: 'uppercase' }}>
+                        Active Organization Enrollment Token
+                      </Typography>
+                      <Tooltip title={tokenCopied ? "Copied!" : "Copy Token"}>
+                        <Button
+                          size="small"
+                          startIcon={tokenCopied ? <CheckCircle color="success" sx={{ fontSize: 16 }} /> : <ContentCopy sx={{ fontSize: 16 }} />}
+                          onClick={copyTokenToClipboard}
+                          sx={{ fontSize: '0.7rem', py: 0.25 }}
+                        >
+                          {tokenCopied ? 'Copied' : 'Copy'}
+                        </Button>
+                      </Tooltip>
+                    </Box>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        fontFamily: 'monospace',
+                        fontSize: '0.72rem',
+                        wordBreak: 'break-all',
+                        color: 'text.secondary',
+                        bgcolor: '#ffffff',
+                        p: 1,
+                        borderRadius: 1,
+                        border: '1px solid rgba(0,0,0,0.06)'
+                      }}
+                    >
+                      {enrollmentToken || 'Fetching token...'}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontSize: '0.68rem' }}>
+                      Endpoints using this token will automatically join <strong>{selectedOrg?.name || 'this organization'}</strong>.
+                    </Typography>
+                  </Box>
+                </Grid>
+              </Grid>
+
+              <Divider sx={{ my: 3 }} />
+
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 2 }}>
+                2. Agent Runtime Parameters
+              </Typography>
+
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 12 }}>
+                  <TextField
+                    label="Backend Server URL"
+                    fullWidth
+                    required
+                    helperText={
+                      !backendUrl.match(/:\d+$/) && !backendUrl.startsWith('https://')
+                        ? '⚠️ If running locally or on LAN, ensure you include the port (e.g. http://192.168.1.107:8000)'
+                        : 'The public or LAN URL that endpoints will connect to.'
+                    }
+                    value={backendUrl}
+                    onChange={(e) => setBackendUrl(e.target.value)}
+                  />
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    label="Log Sync Interval (seconds)"
+                    type="number"
+                    fullWidth
+                    helperText="How often cached activity is uploaded to server."
+                    value={updateInterval}
+                    onChange={(e) => setUpdateInterval(parseInt(e.target.value) || 60)}
+                  />
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    label="Inactivity Threshold (seconds)"
+                    type="number"
+                    fullWidth
+                    helperText="Inactivity time before user is marked idle (default: 300s = 5m)."
+                    value={idleThreshold}
+                    onChange={(e) => setIdleThreshold(parseInt(e.target.value) || 300)}
+                  />
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={captureScreenshots}
+                        onChange={(e) => setCaptureScreenshots(e.target.checked)}
+                        color="primary"
+                      />
+                    }
+                    label={
+                      <Typography sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                        Enable Endpoint Screenshots
+                      </Typography>
+                    }
+                  />
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    label="Screenshot Interval (seconds)"
+                    type="number"
+                    fullWidth
+                    disabled={!captureScreenshots}
+                    helperText="Frequency of screen capture (default: 300s = 5m)."
+                    value={screenshotInterval}
+                    onChange={(e) => setScreenshotInterval(parseInt(e.target.value) || 300)}
+                  />
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <TextField
+                    label="Browser WebSocket Port"
+                    type="number"
+                    fullWidth
+                    helperText="Local port for Chrome Extension communication."
+                    value={wsBridgePort}
+                    onChange={(e) => setWsBridgePort(parseInt(e.target.value) || 5005)}
+                  />
+                </Grid>
+              </Grid>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        {/* Right Column: Build, Package & Distribute */}
+        <Grid size={{ xs: 12, md: 5 }}>
+          <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <CardContent sx={{ p: 3, flex: 1 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 1 }}>
+                3. Build & Package Agent
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                Generate a ready-to-run ZIP installer package bundled with tailored <code>config.json</code>, silent background agent binary, and one-click administrator setup scripts.
+              </Typography>
+
+              <Box sx={{ mb: 2.5, p: 2, bgcolor: 'rgba(19, 54, 138, 0.03)', borderRadius: 2, border: '1px solid rgba(19, 54, 138, 0.1)' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#13368A', mb: 1.5 }}>
+                  Compiler & Packaging Options
+                </Typography>
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 12 }}>
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={compileBinary}
+                          onChange={(e) => setCompileBinary(e.target.checked)}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Typography sx={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                          Recompile Rust Agent from source (Optional, defaults to pre-compiled binary)
+                        </Typography>
+                      }
+                    />
+                  </Grid>
+
+                  {compileBinary && (
+                    <Grid size={{ xs: 12 }}>
+                      <FormControl fullWidth size="small">
+                        <InputLabel>Build Profile</InputLabel>
+                        <Select
+                          label="Build Profile"
+                          value={buildMode}
+                          onChange={(e) => setBuildMode(e.target.value as 'debug' | 'release')}
+                        >
+                          <MenuItem value="debug">Fast Incremental (Debug - Faster Build)</MenuItem>
+                          <MenuItem value="release">Optimized Production (Release - Smallest binary)</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                  )}
+                </Grid>
+              </Box>
+
+              {buildError && <Alert severity="error" sx={{ mb: 2 }}>{buildError}</Alert>}
+
+              {building && (
+                <Box sx={{ my: 3, p: 2, bgcolor: 'rgba(19, 54, 138, 0.04)', borderRadius: 2 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600, color: '#13368A', mb: 1 }}>
+                    {buildStep}
+                  </Typography>
+                  <LinearProgress sx={{ borderRadius: 1 }} />
+                </Box>
+              )}
+
+              <Button
+                variant="contained"
+                fullWidth
+                size="large"
+                disabled={building || !selectedOrgId}
+                onClick={handleBuildAgent}
+                startIcon={building ? <CircularProgress size={20} color="inherit" /> : <Build />}
+                sx={{ py: 1.5, mb: 3, fontWeight: 700 }}
+              >
+                {building ? 'Building Agent Package...' : 'Build Agent Package'}
+              </Button>
+
+              {buildResult && (
+                <Box sx={{ border: '1px solid rgba(16, 185, 129, 0.3)', bgcolor: 'rgba(16, 185, 129, 0.04)', borderRadius: 2, p: 2.5 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                    <CloudDone color="success" sx={{ fontSize: 24 }} />
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#059669' }}>
+                      Agent Package Ready
+                    </Typography>
+                  </Box>
+
+                  <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 0.5 }}>
+                    <strong>Package:</strong> {buildResult.filename}
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 0.5 }}>
+                    <strong>Size:</strong> {(buildResult.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 2 }}>
+                    <strong>Organization:</strong> {buildResult.organization_name}
+                  </Typography>
+
+                  {buildResult.was_compiled && (
+                    <Box sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <Chip
+                        label="Compiled with Cargo"
+                        color="success"
+                        size="small"
+                        sx={{ fontSize: '0.68rem', fontWeight: 600 }}
+                      />
+                      {buildResult.build_log && (
+                        <Button
+                          size="small"
+                          variant="text"
+                          onClick={() => setShowLogDialog(true)}
+                          sx={{ fontSize: '0.68rem', textTransform: 'none', py: 0 }}
+                        >
+                          View Cargo Output
+                        </Button>
+                      )}
+                    </Box>
+                  )}
+
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                    <Button
+                      variant="contained"
+                      color="primary"
+                      fullWidth
+                      size="large"
+                      startIcon={<Download />}
+                      onClick={handleDownloadExe}
+                      sx={{ py: 1.2, fontWeight: 700, fontSize: '0.88rem' }}
+                    >
+                      Download Standalone Agent (.exe)
+                    </Button>
+                    <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', mt: -0.8, mb: 0.5, fontSize: '0.72rem' }}>
+                      Single-file executable: double-click to automatically configure, install, and run in background.
+                    </Typography>
+
+                    <Button
+                      variant="outlined"
+                      color="primary"
+                      fullWidth
+                      startIcon={<Download />}
+                      onClick={handleDownload}
+                      sx={{ py: 0.8 }}
+                    >
+                      Download Agent ZIP (Full Package)
+                    </Button>
+
+                    <Button
+                      variant="outlined"
+                      color="primary"
+                      fullWidth
+                      startIcon={<Email />}
+                      onClick={openSendMailDialog}
+                      sx={{ py: 0.8 }}
+                    >
+                      Send via Email to Employee
+                    </Button>
+                  </Box>
+                </Box>
+              )}
+
+              {!buildResult && !building && (
+                <Box sx={{ p: 2, border: '1px dashed rgba(19, 54, 138, 0.2)', borderRadius: 2, textAlign: 'center', bgcolor: 'rgba(0,0,0,0.01)' }}>
+                  <Computer sx={{ fontSize: 40, color: 'text.secondary', opacity: 0.4, mb: 1 }} />
+                  <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
+                    Click <strong>"Build Agent Package"</strong> to generate the deployable ZIP archive.
+                  </Typography>
+                </Box>
+              )}
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+
+      {/* Send via Email Dialog */}
+      <Dialog open={mailDialogOpen} onClose={() => setMailDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Email />
+          Send Agent Setup Invitation
+        </DialogTitle>
+        <Box component="form" onSubmit={handleSendMail}>
+          <DialogContent dividers>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Send an email with the download link and one-click installation instructions directly to the team member.
+            </Typography>
+
+            {mailSuccess && <Alert severity="success" sx={{ mb: 2 }}>{mailSuccess}</Alert>}
+            {mailError && <Alert severity="error" sx={{ mb: 2 }}>{mailError}</Alert>}
+
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  label="Recipient Name"
+                  fullWidth
+                  placeholder="e.g. John Doe"
+                  value={recipientName}
+                  onChange={(e) => setRecipientName(e.target.value)}
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <TextField
+                  label="Recipient Email"
+                  type="email"
+                  required
+                  fullWidth
+                  placeholder="john.doe@company.com"
+                  value={recipientEmail}
+                  onChange={(e) => setRecipientEmail(e.target.value)}
+                />
+              </Grid>
+
+              {orgUsers.length > 0 && (
+                <Grid size={{ xs: 12 }}>
+                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 0.5 }}>
+                    Quick Select from Organization Members:
+                  </Typography>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                    {orgUsers.slice(0, 8).map(u => (
+                      <Chip
+                        key={u.id}
+                        label={`${u.first_name} ${u.last_name} (${u.email})`}
+                        size="small"
+                        clickable
+                        onClick={() => {
+                          setRecipientEmail(u.email);
+                          setRecipientName(`${u.first_name} ${u.last_name}`);
+                        }}
+                        sx={{ fontSize: '0.65rem' }}
+                      />
+                    ))}
+                  </Box>
+                </Grid>
+              )}
+
+              <Grid size={{ xs: 12 }}>
+                <TextField
+                  label="Custom Message (Optional)"
+                  fullWidth
+                  multiline
+                  rows={2}
+                  placeholder="Add custom notes or instructions for the employee..."
+                  value={customMessage}
+                  onChange={(e) => setCustomMessage(e.target.value)}
+                />
+              </Grid>
+            </Grid>
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button onClick={() => setMailDialogOpen(false)} disabled={sendingMail}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={sendingMail || !recipientEmail}
+              startIcon={sendingMail ? <CircularProgress size={16} color="inherit" /> : <Send />}
+            >
+              {sendingMail ? 'Sending...' : 'Send Setup Email'}
+            </Button>
+          </DialogActions>
+        </Box>
+      </Dialog>
+
+      {/* Cargo Build Log Dialog */}
+      <Dialog open={showLogDialog} onClose={() => setShowLogDialog(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, color: '#13368A' }}>
+          Cargo Compilation Output
+        </DialogTitle>
+        <DialogContent dividers>
+          <Box
+            component="pre"
+            sx={{
+              p: 2,
+              bgcolor: '#0d1117',
+              color: '#58a6ff',
+              borderRadius: 1,
+              fontFamily: 'monospace',
+              fontSize: '0.72rem',
+              overflow: 'auto',
+              maxHeight: 400,
+              whiteSpace: 'pre-wrap',
+            }}
+          >
+            {buildResult?.build_log || 'No build logs available.'}
+          </Box>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setShowLogDialog(false)} variant="contained">
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Build History Dialog */}
+      <Dialog open={historyOpen} onClose={() => setHistoryOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <History color="primary" />
+            <Typography variant="h6" component="div" sx={{ fontWeight: 700, color: '#13368A' }}>
+              Agent Build History
+            </Typography>
+            <Chip label={buildHistory.length} size="small" color="primary" sx={{ ml: 1, fontWeight: 700 }} />
+          </Box>
+          <IconButton aria-label="close" onClick={() => setHistoryOpen(false)} sx={{ color: 'text.secondary' }}>
+            <Close />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ p: 0 }}>
+          {loadingHistory ? (
+            <Box sx={{ p: 3 }}>
+              {[...Array(4)].map((_, i) => (
+                <Skeleton key={i} height={50} sx={{ mb: 1, bgcolor: 'rgba(19,54,138,0.05)' }} />
+              ))}
+            </Box>
+          ) : buildHistory.length === 0 ? (
+            <Box sx={{ py: 6, textAlign: 'center' }}>
+              <Computer sx={{ fontSize: 48, color: 'text.secondary', opacity: 0.3, mb: 1 }} />
+              <Typography color="text.secondary">No build packages found for this organization.</Typography>
+            </Box>
+          ) : (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow sx={{ bgcolor: 'rgba(19,54,138,0.03)' }}>
+                    <TableCell sx={{ fontWeight: 700 }}>Build Date & Time</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Organization</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Package / Size</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Target Server</TableCell>
+                    <TableCell sx={{ fontWeight: 700, textAlign: 'center' }}>Actions</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {buildHistory.map((b) => (
+                    <TableRow key={b.build_id} hover>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                          {new Date(b.created_at).toLocaleString()}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                          {b.build_id.slice(0, 8)}…
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">{b.organization_name}</Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 600, color: 'primary.main' }}>
+                          {b.filename}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {(b.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="caption" sx={{ fontFamily: 'monospace', display: 'block' }}>
+                          {b.config_summary?.backend_url || '—'}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Interval: {b.config_summary?.screenshot_interval_seconds}s | Idle: {b.config_summary?.idle_threshold_seconds}s
+                        </Typography>
+                      </TableCell>
+                      <TableCell sx={{ textAlign: 'center' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1 }}>
+                          <Button
+                            size="small"
+                            variant="contained"
+                            startIcon={<Download />}
+                            onClick={() => {
+                              window.location.href = b.download_url;
+                            }}
+                            sx={{ fontSize: '0.75rem', py: 0.5 }}
+                          >
+                            Download
+                          </Button>
+                          <Tooltip title="Send via Email">
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              onClick={() => {
+                                setBuildResult(b);
+                                setHistoryOpen(false);
+                                openSendMailDialog();
+                              }}
+                            >
+                              <Email fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button variant="outlined" onClick={() => setHistoryOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}

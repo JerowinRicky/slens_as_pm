@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Employee Monitoring Platform Integration",
+  "version": "1.0.0",
+  "description": "Integrates Chrome activity telemetry with the local Rust Agent.",
+  "permissions": [
+    "tabs",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "EMP Browser Link"
+  }
+}

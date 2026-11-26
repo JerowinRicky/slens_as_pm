@@ -1,0 +1,42 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Storage & uploads
+backend/storage/
+storage/
+
+# Rust
+**/target/
+Cargo.lock
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Alembic & DB
+*.db
+*.sqlite3
+
+# Logs
+*.log
+agent_run.log
+
+# VS Code & IDEs
+.vscode/
+.idea/
+
+# macOS & OS
+.DS_Store
+Thumbs.db
+
+# Node.js
+**/node_modules/
+frontend/dist/
+dist/
+build/
+

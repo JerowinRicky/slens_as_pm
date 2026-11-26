@@ -1,0 +1,929 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_, desc, or_
+from sqlalchemy.orm import selectinload
+from pydantic import BaseModel
+from uuid import UUID
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+
+from app.db.session import get_db
+from app.models.device import Device, DeviceStatus, Policy
+from app.models.log import ApplicationLog, BrowserLog, IdleLog, Alert, Heartbeat
+from app.api.dependencies import get_current_active_user, RoleChecker
+from app.models.user import User, Team
+
+router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+
+def _evaluate_app_status(pol: Optional[Policy], app_name: str, fallback_status: Optional[str]) -> str:
+    """Classify an application log entry against a policy's 3-tier productivity rules."""
+    if not pol:
+        return fallback_status or "Neutral"
+    a_low = (app_name or "").lower()
+    prod = [p.lower() for p in (pol.productive_applications or [])]
+    unprod = [u.lower() for u in (pol.unproductive_applications or pol.blacklisted_applications or [])]
+    neut = [n.lower() for n in (pol.neutral_applications or [])]
+    if any(p in a_low or a_low in p for p in prod):
+        return "Productive"
+    if any(u in a_low or a_low in u for u in unprod):
+        return "Unproductive"
+    if any(n in a_low or a_low in n for n in neut):
+        return "Neutral"
+    return fallback_status or "Neutral"
+
+
+def _evaluate_site_status(pol: Optional[Policy], domain: str, fallback_status: Optional[str]) -> str:
+    """Classify a browser log entry against a policy's 3-tier productivity rules."""
+    if not pol:
+        return fallback_status or "Neutral"
+    d_low = (domain or "").lower()
+    prod = [p.lower() for p in (pol.productive_websites or [])]
+    unprod = [u.lower() for u in (pol.unproductive_websites or pol.blacklisted_websites or [])]
+    neut = [n.lower() for n in (pol.neutral_websites or [])]
+    if any(p in d_low or d_low in p for p in prod):
+        return "Productive"
+    if any(u in d_low or d_low in u for u in unprod):
+        return "Unproductive"
+    if any(n in d_low or d_low in n for n in neut):
+        return "Neutral"
+    return fallback_status or "Neutral"
+
+
+class DashboardSummary(BaseModel):
+    online_devices: int
+    offline_devices: int
+    total_devices: int
+    active_alerts: int
+    devices_online_now: List[dict]
+
+
+class ProductivitySnapshot(BaseModel):
+    device_id: str
+    user: str
+    hostname: str
+    current_app: Optional[str]
+    cpu: Optional[float]
+    ram: Optional[float]
+    is_online: bool
+
+
+@router.get("/summary", response_model=DashboardSummary)
+async def get_dashboard_summary(
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db)
+):
+    org_id = current_user.organization_id
+
+    # Device counts
+    devices_result = await db.execute(
+        select(Device).where(Device.organization_id == org_id, Device.status == "Approved")
+    )
+    devices = list(devices_result.scalars().all())
+    total = len(devices)
+
+    online_ids = {d.id for d in devices}
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=3)
+
+    if online_ids:
+        # Auto-heal any stale statuses in the DB
+        stale_statuses = (await db.execute(
+            select(DeviceStatus).where(
+                DeviceStatus.device_id.in_(online_ids),
+                DeviceStatus.is_online == True,
+                or_(DeviceStatus.last_seen_at < cutoff, DeviceStatus.last_seen_at.is_(None))
+            )
+        )).scalars().all()
+        if stale_statuses:
+            for s in stale_statuses:
+                s.is_online = False
+            await db.commit()
+
+        online_statuses_res = await db.execute(
+            select(DeviceStatus).where(
+                DeviceStatus.device_id.in_(online_ids),
+                DeviceStatus.is_online == True,
+                DeviceStatus.last_seen_at >= cutoff
+            )
+        )
+        online_statuses = list(online_statuses_res.scalars().all())
+    else:
+        online_statuses = []
+
+    online_count = len(online_statuses)
+
+    # Active alerts (scoped to user's organization)
+    alerts_result = await db.execute(
+        select(func.count())
+        .select_from(Alert)
+        .join(Device, Alert.device_id == Device.id)
+        .where(Device.organization_id == org_id, Alert.is_resolved == False)
+    )
+    active_alerts = alerts_result.scalar() or 0
+
+    # Build live device cards
+    live_cards = []
+    for s in online_statuses[:20]:  # Cap at 20 for summary
+        device = next((d for d in devices if d.id == s.device_id), None)
+        if device:
+            live_cards.append({
+                "device_id": str(device.id),
+                "hostname": device.hostname,
+                "user": s.current_user or "Unknown",
+                "cpu": s.cpu_usage_percent,
+                "ram": s.ram_usage_percent,
+                "ip": s.public_ip,
+                "last_seen": s.last_seen_at.isoformat() if s.last_seen_at else None,
+            })
+
+    return DashboardSummary(
+        online_devices=online_count,
+        offline_devices=total - online_count,
+        total_devices=total,
+        active_alerts=active_alerts,
+        devices_online_now=live_cards,
+    )
+
+
+@router.get("/productivity")
+async def get_productivity_overview(
+    hours: int = 8,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db)
+):
+    """Aggregate productive/neutral/unproductive seconds across org in the last N hours or a custom date range."""
+    if start_date and end_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    elif start_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.now(timezone.utc)
+    else:
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        until = datetime.now(timezone.utc)
+    org_id = current_user.organization_id
+
+    # Get devices + policies for this org
+    dev_result = await db.execute(
+        select(Device)
+        .options(selectinload(Device.policy))
+        .where(Device.organization_id == org_id, Device.status == "Approved")
+    )
+    devices = list(dev_result.scalars().all())
+    device_ids = [d.id for d in devices]
+
+    if not device_ids:
+        return {"productive": 0, "neutral": 0, "unproductive": 0}
+
+    org_policies_res = await db.execute(select(Policy).where(Policy.organization_id == org_id))
+    org_policies = list(org_policies_res.scalars().all())
+    default_policy = org_policies[0] if org_policies else None
+    dev_policy_map = {d.id: (d.policy or default_policy) for d in devices}
+
+    totals = {"Productive": 0, "Neutral": 0, "Unproductive": 0}
+
+    # App logs
+    app_logs_res = await db.execute(
+        select(
+            ApplicationLog.device_id,
+            ApplicationLog.app_name,
+            ApplicationLog.productivity_status,
+            ApplicationLog.duration_seconds,
+        ).where(
+            ApplicationLog.device_id.in_(device_ids),
+            ApplicationLog.start_time >= since,
+            ApplicationLog.start_time <= until,
+        )
+    )
+    for r in app_logs_res:
+        st = _evaluate_app_status(dev_policy_map.get(r.device_id), r.app_name, r.productivity_status)
+        totals[st] = totals.get(st, 0) + int(r.duration_seconds or 0)
+
+    # Browser logs
+    browser_logs_res = await db.execute(
+        select(
+            BrowserLog.device_id,
+            BrowserLog.domain,
+            BrowserLog.productivity_status,
+            BrowserLog.duration_seconds,
+        ).where(
+            BrowserLog.device_id.in_(device_ids),
+            BrowserLog.start_time >= since,
+            BrowserLog.start_time <= until,
+        )
+    )
+    for r in browser_logs_res:
+        st = _evaluate_site_status(dev_policy_map.get(r.device_id), r.domain, r.productivity_status)
+        totals[st] = totals.get(st, 0) + int(r.duration_seconds or 0)
+
+    return {
+        "productive": totals.get("Productive", 0),
+        "neutral": totals.get("Neutral", 0),
+        "unproductive": totals.get("Unproductive", 0),
+        "period_hours": hours,
+    }
+
+
+@router.get("/top-apps")
+async def get_top_applications(
+    hours: int = 8,
+    limit: int = 10,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db)
+):
+    if start_date and end_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    elif start_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.now(timezone.utc)
+    else:
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        until = datetime.now(timezone.utc)
+    org_id = current_user.organization_id
+
+    dev_result = await db.execute(
+        select(Device.id).where(Device.organization_id == org_id, Device.status == "Approved")
+    )
+    device_ids = [r for r in dev_result.scalars().all()]
+
+    if not device_ids:
+        return []
+
+    rows = await db.execute(
+        select(
+            ApplicationLog.app_name,
+            ApplicationLog.category,
+            ApplicationLog.productivity_status,
+            func.sum(ApplicationLog.duration_seconds).label("total_seconds")
+        )
+        .where(
+            ApplicationLog.device_id.in_(device_ids),
+            ApplicationLog.start_time >= since,
+            ApplicationLog.start_time <= until,
+        )
+        .group_by(
+            ApplicationLog.app_name,
+            ApplicationLog.category,
+            ApplicationLog.productivity_status,
+        )
+        .order_by(desc("total_seconds"))
+        .limit(limit)
+    )
+
+    return [
+        {
+            "app_name": r.app_name,
+            "category": r.category,
+            "productivity": r.productivity_status,
+            "total_seconds": int(r.total_seconds or 0),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/top-sites")
+async def get_top_sites(
+    hours: int = 8,
+    limit: int = 10,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db)
+):
+    if start_date and end_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    elif start_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.now(timezone.utc)
+    else:
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        until = datetime.now(timezone.utc)
+    org_id = current_user.organization_id
+
+    dev_result = await db.execute(
+        select(Device.id).where(Device.organization_id == org_id, Device.status == "Approved")
+    )
+    device_ids = [r for r in dev_result.scalars().all()]
+
+    if not device_ids:
+        return []
+
+    rows = await db.execute(
+        select(
+            BrowserLog.domain,
+            BrowserLog.productivity_status,
+            func.sum(BrowserLog.duration_seconds).label("total_seconds")
+        )
+        .where(
+            BrowserLog.device_id.in_(device_ids),
+            BrowserLog.start_time >= since,
+            BrowserLog.start_time <= until,
+        )
+        .group_by(BrowserLog.domain, BrowserLog.productivity_status)
+        .order_by(desc("total_seconds"))
+        .limit(limit)
+    )
+
+    return [
+        {
+            "domain": r.domain,
+            "productivity": r.productivity_status,
+            "total_seconds": int(r.total_seconds or 0),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/alerts")
+async def get_recent_alerts(
+    resolved: bool = False,
+    user: Optional[str] = None,
+    limit: int = 25,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db)
+):
+    query = (
+        select(Alert, Device, DeviceStatus)
+        .join(Device, Alert.device_id == Device.id)
+        .outerjoin(DeviceStatus, Device.id == DeviceStatus.device_id)
+        .where(
+            Device.organization_id == current_user.organization_id,
+            Alert.is_resolved == resolved
+        )
+    )
+    if user:
+        user_cond = or_(
+            Device.custom_user_name == user,
+            and_(
+                or_(Device.custom_user_name == None, Device.custom_user_name == ""),
+                DeviceStatus.current_user == user
+            )
+        )
+        query = query.where(user_cond)
+
+    query = query.order_by(desc(Alert.created_at)).limit(limit)
+    rows = await db.execute(query)
+    results = rows.all()
+
+    return [
+        {
+            "id": str(alert.id),
+            "device_id": str(alert.device_id),
+            "type": alert.alert_type,
+            "severity": alert.severity,
+            "title": alert.title,
+            "description": alert.description,
+            "created_at": alert.created_at.isoformat(),
+            "resolved": alert.is_resolved,
+            "device_hostname": device.hostname,
+            "device_username": device.custom_user_name or (status.current_user if status else "Unknown"),
+        }
+        for alert, device, status in results
+    ]
+
+
+@router.put("/alerts/resolve-all")
+async def resolve_all_alerts(
+    user: Optional[str] = None,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
+    db: AsyncSession = Depends(get_db)
+):
+    query = (
+        select(Alert)
+        .join(Device, Alert.device_id == Device.id)
+        .outerjoin(DeviceStatus, Device.id == DeviceStatus.device_id)
+        .where(
+            Device.organization_id == current_user.organization_id,
+            Alert.is_resolved == False
+        )
+    )
+    if user:
+        user_cond = or_(
+            Device.custom_user_name == user,
+            and_(
+                or_(Device.custom_user_name == None, Device.custom_user_name == ""),
+                DeviceStatus.current_user == user
+            )
+        )
+        query = query.where(user_cond)
+
+    result = await db.execute(query)
+    alerts_to_resolve = result.scalars().all()
+
+    for alert in alerts_to_resolve:
+        alert.is_resolved = True
+        alert.resolved_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    return {"status": "success", "resolved_count": len(alerts_to_resolve)}
+
+
+@router.put("/alerts/{alert_id}/resolve")
+async def resolve_alert(
+    alert_id: UUID,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
+    db: AsyncSession = Depends(get_db)
+):
+    alert = await db.get(Alert, alert_id)
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    alert.is_resolved = True
+    alert.resolved_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"status": "success"}
+
+
+@router.get("/productivity-analytics")
+async def get_detailed_productivity_analytics(
+    timeframe: str = "today",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    team_id: Optional[str] = None,
+    device_id: Optional[str] = None,
+    productivity_filter: Optional[str] = "all",
+    tz_offset_minutes: Optional[int] = 0,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Comprehensive productivity analytics for the Productivity Monitoring Page.
+    Calculates detailed metrics, hourly timelines, category distributions,
+    top applications, top websites, employee leaderboards, and team comparisons.
+    """
+    tz_delta = timedelta(minutes=int(tz_offset_minutes or 0))
+    now_utc = datetime.now(timezone.utc)
+    now_local = now_utc + tz_delta
+
+    if start_date and end_date:
+        try:
+            local_start = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+            local_end = datetime.fromisoformat(end_date).replace(hour=23, minute=59, second=59, microsecond=999999, tzinfo=timezone.utc)
+            since = local_start - tz_delta
+            until = local_end - tz_delta
+        except Exception:
+            local_today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+            since = local_today_start - tz_delta
+            until = now_utc
+    elif timeframe == "yesterday":
+        local_yesterday_start = (now_local - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        since = local_yesterday_start - tz_delta
+        until = local_yesterday_start + timedelta(days=1, microseconds=-1) - tz_delta
+    elif timeframe == "7d":
+        since = now_utc - timedelta(days=7)
+        until = now_utc
+    elif timeframe == "30d":
+        since = now_utc - timedelta(days=30)
+        until = now_utc
+    else:  # "today"
+        local_today_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        since = local_today_start - tz_delta
+        until = now_utc
+
+    org_id = current_user.organization_id
+
+    # 1. Fetch filtered devices
+    dev_query = select(Device).options(
+        selectinload(Device.policy),
+        selectinload(Device.team),
+        selectinload(Device.status_state)
+    ).where(
+        Device.organization_id == org_id,
+        Device.status == "Approved"
+    )
+
+    if team_id and team_id != "all":
+        if team_id == "unassigned":
+            dev_query = dev_query.where(Device.team_id == None)
+        else:
+            try:
+                dev_query = dev_query.where(Device.team_id == UUID(team_id))
+            except Exception:
+                pass
+
+    if device_id and device_id != "all":
+        try:
+            dev_query = dev_query.where(Device.id == UUID(device_id))
+        except Exception:
+            pass
+
+    devices_res = await db.execute(dev_query)
+    devices = list(devices_res.scalars().all())
+    device_ids = [d.id for d in devices]
+
+    if not device_ids:
+        return {
+            "summary": {
+                "total_time_seconds": 0,
+                "active_time_seconds": 0,
+                "productive_seconds": 0,
+                "neutral_seconds": 0,
+                "unproductive_seconds": 0,
+                "idle_seconds": 0,
+                "productivity_score": 0.0,
+                "idle_ratio": 0.0,
+                "devices_count": 0,
+                "active_users_count": 0
+            },
+            "hourly_timeline": [],
+            "categories": [],
+            "top_apps": [],
+            "top_sites": [],
+            "device_productivity": [],
+            "team_productivity": [],
+            "device_power_sessions": []
+        }
+
+    # 2. Fetch Application Logs
+    app_conds = [
+        ApplicationLog.device_id.in_(device_ids),
+        ApplicationLog.start_time >= since,
+        ApplicationLog.start_time <= until,
+    ]
+
+    app_logs_res = await db.execute(
+        select(
+            ApplicationLog.device_id,
+            ApplicationLog.app_name,
+            ApplicationLog.category,
+            ApplicationLog.productivity_status,
+            ApplicationLog.start_time,
+            ApplicationLog.duration_seconds,
+            ApplicationLog.user_identity
+        ).where(and_(*app_conds))
+    )
+    app_logs = app_logs_res.all()
+
+    # 3. Fetch Browser Logs
+    browser_conds = [
+        BrowserLog.device_id.in_(device_ids),
+        BrowserLog.start_time >= since,
+        BrowserLog.start_time <= until,
+    ]
+
+    browser_logs_res = await db.execute(
+        select(
+            BrowserLog.device_id,
+            BrowserLog.domain,
+            BrowserLog.category,
+            BrowserLog.productivity_status,
+            BrowserLog.start_time,
+            BrowserLog.duration_seconds,
+            BrowserLog.user_identity
+        ).where(and_(*browser_conds))
+    )
+    browser_logs = browser_logs_res.all()
+
+    # 4. Fetch Idle Logs
+    idle_logs_res = await db.execute(
+        select(
+            IdleLog.device_id,
+            IdleLog.start_time,
+            IdleLog.duration_seconds,
+            IdleLog.user_identity
+        ).where(
+            IdleLog.device_id.in_(device_ids),
+            IdleLog.start_time >= since,
+            IdleLog.start_time <= until,
+        )
+    )
+    idle_logs = idle_logs_res.all()
+
+    # 5. Summarize metrics
+    prod_sec = 0
+    neut_sec = 0
+    unprod_sec = 0
+    unique_users = set()
+
+    # Device & Team buckets
+    dev_metrics = {
+        d.id: {
+            "device_id": str(d.id),
+            "hostname": d.hostname,
+            "user_name": d.custom_user_name or "Unknown",
+            "team_id": str(d.team_id) if d.team_id else None,
+            "team_name": d.team_name or "Unassigned",
+            "productive_seconds": 0,
+            "neutral_seconds": 0,
+            "unproductive_seconds": 0,
+            "idle_seconds": 0,
+            "is_online": (d.status_state.is_online if d.status_state else False),
+        }
+        for d in devices
+    }
+
+    # Hourly buckets: 00 to 23
+    hourly_buckets = {
+        h: {"productive_sec": 0, "neutral_sec": 0, "unproductive_sec": 0, "idle_sec": 0}
+        for h in range(24)
+    }
+
+    # Query default policy as fallback for unassigned devices
+    org_policies_res = await db.execute(select(Policy).where(Policy.organization_id == org_id))
+    org_policies = list(org_policies_res.scalars().all())
+    default_policy = org_policies[0] if org_policies else None
+
+    # Map device_id to its policy
+    device_policy_map = {d.id: (d.policy or default_policy) for d in devices}
+    target_filter = productivity_filter.capitalize() if (productivity_filter and productivity_filter.lower() != "all") else None
+
+    # Category buckets
+    category_buckets = {}
+
+    # App buckets
+    app_buckets = {}
+
+    # Domain buckets
+    site_buckets = {}
+
+    for log in app_logs:
+        dur = int(log.duration_seconds or 0)
+        app_name = log.app_name or "Unknown Application"
+        status_val = _evaluate_app_status(device_policy_map.get(log.device_id), app_name, log.productivity_status)
+        if target_filter and status_val != target_filter:
+            continue
+        cat = log.category or "General"
+        hour = (log.start_time + tz_delta).hour if log.start_time else 0
+        user_id = log.user_identity or "User"
+        unique_users.add(user_id)
+
+        if status_val == "Productive":
+            prod_sec += dur
+            hourly_buckets[hour]["productive_sec"] += dur
+            if log.device_id in dev_metrics:
+                dev_metrics[log.device_id]["productive_seconds"] += dur
+        elif status_val == "Unproductive":
+            unprod_sec += dur
+            hourly_buckets[hour]["unproductive_sec"] += dur
+            if log.device_id in dev_metrics:
+                dev_metrics[log.device_id]["unproductive_seconds"] += dur
+        else:
+            neut_sec += dur
+            hourly_buckets[hour]["neutral_sec"] += dur
+            if log.device_id in dev_metrics:
+                dev_metrics[log.device_id]["neutral_seconds"] += dur
+
+        # Category
+        if cat not in category_buckets:
+            category_buckets[cat] = {"name": cat, "productivity": status_val, "total_seconds": 0}
+        category_buckets[cat]["total_seconds"] += dur
+
+        # App
+        if app_name not in app_buckets:
+            app_buckets[app_name] = {
+                "app_name": app_name,
+                "category": cat,
+                "productivity": status_val,
+                "total_seconds": 0,
+                "users": set()
+            }
+        app_buckets[app_name]["total_seconds"] += dur
+        app_buckets[app_name]["users"].add(user_id)
+
+    for log in browser_logs:
+        dur = int(log.duration_seconds or 0)
+        domain = log.domain or "Web Browsing"
+        status_val = _evaluate_site_status(device_policy_map.get(log.device_id), domain, log.productivity_status)
+        if target_filter and status_val != target_filter:
+            continue
+        cat = log.category or "Browsing"
+        hour = (log.start_time + tz_delta).hour if log.start_time else 0
+        user_id = log.user_identity or "User"
+        unique_users.add(user_id)
+
+        if status_val == "Productive":
+            prod_sec += dur
+            hourly_buckets[hour]["productive_sec"] += dur
+            if log.device_id in dev_metrics:
+                dev_metrics[log.device_id]["productive_seconds"] += dur
+        elif status_val == "Unproductive":
+            unprod_sec += dur
+            hourly_buckets[hour]["unproductive_sec"] += dur
+            if log.device_id in dev_metrics:
+                dev_metrics[log.device_id]["unproductive_seconds"] += dur
+        else:
+            neut_sec += dur
+            hourly_buckets[hour]["neutral_sec"] += dur
+            if log.device_id in dev_metrics:
+                dev_metrics[log.device_id]["neutral_seconds"] += dur
+
+        # Category
+        if cat not in category_buckets:
+            category_buckets[cat] = {"name": cat, "productivity": status_val, "total_seconds": 0}
+        category_buckets[cat]["total_seconds"] += dur
+
+        # Site
+        if domain not in site_buckets:
+            site_buckets[domain] = {
+                "domain": domain,
+                "category": cat,
+                "productivity": status_val,
+                "total_seconds": 0,
+                "users": set()
+            }
+        site_buckets[domain]["total_seconds"] += dur
+        site_buckets[domain]["users"].add(user_id)
+
+    # Process idle logs
+    idle_sec = 0
+    for log in idle_logs:
+        dur = int(log.duration_seconds or 0)
+        idle_sec += dur
+        hour = (log.start_time + tz_delta).hour if log.start_time else 0
+        hourly_buckets[hour]["idle_sec"] += dur
+        if log.device_id in dev_metrics:
+            dev_metrics[log.device_id]["idle_seconds"] += dur
+        if log.user_identity:
+            unique_users.add(log.user_identity)
+
+    active_sec = prod_sec + neut_sec + unprod_sec
+    total_sec = active_sec + idle_sec
+    score = round((prod_sec / active_sec) * 100, 1) if active_sec > 0 else 0.0
+    idle_ratio = round((idle_sec / total_sec) * 100, 1) if total_sec > 0 else 0.0
+
+    # Format hourly timeline
+    timeline = []
+    for h in range(24):
+        b = hourly_buckets[h]
+        timeline.append({
+            "hour": f"{h:02d}:00",
+            "productive_minutes": round(b["productive_sec"] / 60, 1),
+            "neutral_minutes": round(b["neutral_sec"] / 60, 1),
+            "unproductive_minutes": round(b["unproductive_sec"] / 60, 1),
+            "idle_minutes": round(b["idle_sec"] / 60, 1),
+        })
+
+    # Format categories
+    cat_list = list(category_buckets.values())
+    cat_total = sum(c["total_seconds"] for c in cat_list)
+    for c in cat_list:
+        c["percentage"] = round((c["total_seconds"] / cat_total) * 100, 1) if cat_total > 0 else 0.0
+    cat_list.sort(key=lambda c: c["total_seconds"], reverse=True)
+
+    # Format top apps
+    apps_list = []
+    for a in app_buckets.values():
+        apps_list.append({
+            "app_name": a["app_name"],
+            "category": a["category"],
+            "productivity": a["productivity"],
+            "total_seconds": a["total_seconds"],
+            "users_count": len(a["users"]),
+        })
+    apps_list.sort(key=lambda a: a["total_seconds"], reverse=True)
+
+    # Format top sites
+    sites_list = []
+    for s in site_buckets.values():
+        sites_list.append({
+            "domain": s["domain"],
+            "category": s["category"],
+            "productivity": s["productivity"],
+            "total_seconds": s["total_seconds"],
+            "users_count": len(s["users"]),
+        })
+    sites_list.sort(key=lambda s: s["total_seconds"], reverse=True)
+
+    # Format device rankings
+    dev_list = []
+    for d in dev_metrics.values():
+        d_active = d["productive_seconds"] + d["neutral_seconds"] + d["unproductive_seconds"]
+        d["active_seconds"] = d_active
+        d["productivity_score"] = round((d["productive_seconds"] / d_active) * 100, 1) if d_active > 0 else 0.0
+        dev_list.append(d)
+    dev_list.sort(key=lambda d: d["productive_seconds"], reverse=True)
+
+    # Format team productivity
+    team_map = {}
+    for d in dev_list:
+        tname = d["team_name"]
+        if tname not in team_map:
+            team_map[tname] = {
+                "team_id": d["team_id"],
+                "team_name": tname,
+                "devices_count": 0,
+                "active_seconds": 0,
+                "productive_seconds": 0,
+                "neutral_seconds": 0,
+                "unproductive_seconds": 0,
+                "idle_seconds": 0,
+            }
+        team_map[tname]["devices_count"] += 1
+        team_map[tname]["active_seconds"] += d["active_seconds"]
+        team_map[tname]["productive_seconds"] += d["productive_seconds"]
+        team_map[tname]["neutral_seconds"] += d["neutral_seconds"]
+        team_map[tname]["unproductive_seconds"] += d["unproductive_seconds"]
+        team_map[tname]["idle_seconds"] += d["idle_seconds"]
+
+    team_list = []
+    for t in team_map.values():
+        t_active = t["active_seconds"]
+        t["productivity_score"] = round((t["productive_seconds"] / t_active) * 100, 1) if t_active > 0 else 0.0
+        team_list.append(t)
+    team_list.sort(key=lambda t: t["productive_seconds"], reverse=True)
+
+    # 6. Fetch Heartbeats to calculate machine ON / OFF sessions
+    hb_res = await db.execute(
+        select(Heartbeat.device_id, Heartbeat.timestamp)
+        .where(
+            Heartbeat.device_id.in_(device_ids),
+            Heartbeat.timestamp >= since,
+            Heartbeat.timestamp <= until
+        ).order_by(Heartbeat.timestamp.asc())
+    )
+    hb_rows = hb_res.all()
+    device_hb_map = {}
+    for r in hb_rows:
+        d_id = r[0]
+        if d_id not in device_hb_map:
+            device_hb_map[d_id] = []
+        device_hb_map[d_id].append(r[1])
+
+    power_timelines = []
+    for d in devices:
+        hbs = device_hb_map.get(d.id, [])
+        sessions = []
+        total_on_sec = 0
+        total_off_sec = 0
+        first_on_str = None
+        last_seen_str = None
+
+        if hbs:
+            first_on_str = (hbs[0] + tz_delta).strftime("%I:%M %p")
+            last_seen_str = (hbs[-1] + tz_delta).strftime("%I:%M %p")
+
+            cur_start = hbs[0]
+            cur_end = hbs[0]
+
+            for i in range(1, len(hbs)):
+                t = hbs[i]
+                diff = (t - cur_end).total_seconds()
+                if diff > 180:  # gap > 3 minutes => machine was OFF
+                    on_dur = int((cur_end - cur_start).total_seconds()) + 60
+                    off_dur = int(diff)
+                    total_on_sec += on_dur
+                    total_off_sec += off_dur
+
+                    sessions.append({
+                        "status": "ON",
+                        "start": (cur_start + tz_delta).strftime("%I:%M %p"),
+                        "end": (cur_end + tz_delta).strftime("%I:%M %p"),
+                        "duration_seconds": on_dur
+                    })
+                    sessions.append({
+                        "status": "OFF",
+                        "start": (cur_end + tz_delta).strftime("%I:%M %p"),
+                        "end": (t + tz_delta).strftime("%I:%M %p"),
+                        "duration_seconds": off_dur
+                    })
+                    cur_start = t
+                cur_end = t
+
+            final_on_dur = int((cur_end - cur_start).total_seconds()) + 60
+            total_on_sec += final_on_dur
+            sessions.append({
+                "status": "ON",
+                "start": (cur_start + tz_delta).strftime("%I:%M %p"),
+                "end": (cur_end + tz_delta).strftime("%I:%M %p"),
+                "duration_seconds": final_on_dur
+            })
+
+        power_timelines.append({
+            "device_id": str(d.id),
+            "hostname": d.hostname,
+            "user_name": d.custom_user_name or (d.status_state.current_user if d.status_state else "Unknown") or "Unknown",
+            "current_status": "Online" if (d.status_state and d.status_state.is_online) else "Offline",
+            "first_on": first_on_str,
+            "last_seen": last_seen_str,
+            "total_on_seconds": total_on_sec,
+            "total_off_seconds": total_off_sec,
+            "sessions": sessions
+        })
+
+    return {
+        "summary": {
+            "total_time_seconds": total_sec,
+            "active_time_seconds": active_sec,
+            "productive_seconds": prod_sec,
+            "neutral_seconds": neut_sec,
+            "unproductive_seconds": unprod_sec,
+            "idle_seconds": idle_sec,
+            "productivity_score": score,
+            "idle_ratio": idle_ratio,
+            "devices_count": len(devices),
+            "active_users_count": len(unique_users),
+        },
+        "hourly_timeline": timeline,
+        "categories": cat_list[:10],
+        "top_apps": apps_list[:20],
+        "top_sites": sites_list[:20],
+        "device_productivity": dev_list,
+        "team_productivity": team_list,
+        "device_power_sessions": power_timelines,
+    }
+

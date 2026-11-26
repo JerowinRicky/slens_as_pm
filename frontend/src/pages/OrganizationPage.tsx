@@ -1,0 +1,517 @@
+import { useEffect, useState, type SyntheticEvent } from 'react';
+import {
+  Box, Typography, Card, CardContent, Chip, MenuItem,
+  TextField, Button, Snackbar, Alert, Grid, Select,
+  InputLabel, FormControl, Tabs, Tab, type SelectChangeEvent,
+  Table, TableHead, TableRow, TableCell, TableBody, TableContainer,
+  Switch, Tooltip,
+} from '@mui/material';
+import {
+  Add, Business, PersonAdd, People, History,
+} from '@mui/icons-material';
+import {
+  getOrganizations, createOrganization,
+  registerUser, getOrgUsers, setUserStatus, getCustomRoles,
+  getErrorMessage, type Organization,
+  type UserAccount, type CustomRole, getAuditLogs, type AuditLog,
+} from '../services/empApi';
+import { useAuth } from '../context/AuthContext';
+import LoadingOverlay from '../components/LoadingOverlay';
+
+const BASE_ROLES = ['Admin', 'Employee'];
+const SUPER_ROLES = ['SuperAdmin', 'Admin', 'Employee'];
+
+function EmptyList({ text }: { text: string }) {
+  return (
+    <Card>
+      <CardContent sx={{ textAlign: 'center', py: 5 }}>
+        <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>{text}</Typography>
+      </CardContent>
+    </Card>
+  );
+}
+
+const ROLE_COLOR: Record<string, { color: string; bg: string }> = {
+  SuperAdmin: { color: '#a78bfa', bg: 'rgba(167,139,250,0.12)' },
+  Admin:      { color: '#60a5fa', bg: 'rgba(96,165,250,0.12)' },
+  Employee:   { color: '#34d399', bg: 'rgba(52,211,153,0.12)' },
+};
+
+export default function OrganizationPage() {
+  const { isSuperAdmin, isAdmin, user } = useAuth();
+
+  // SuperAdmin tabs: Organizations | Users | Audit Logs
+  // Admin tabs: Users
+  const TABS = isSuperAdmin
+    ? [
+        { label: 'Organizations', icon: <Business fontSize="small" /> },
+        { label: 'Users',         icon: <PersonAdd fontSize="small" /> },
+        { label: 'Audit Logs',    icon: <History fontSize="small" /> },
+      ]
+    : [
+        { label: 'Users',         icon: <People fontSize="small" /> },
+      ];
+
+  const [tab, setTab] = useState(0);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [orgUsers, setOrgUsers] = useState<UserAccount[]>([]);
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [auditSkip, setAuditSkip] = useState(0);
+  const [auditLimit] = useState(50);
+  const [snack, setSnack] = useState({ msg: '', severity: 'success' as 'success' | 'error' });
+
+  const [orgName, setOrgName] = useState('');
+  const [savingOrg, setSavingOrg] = useState(false);
+
+  const [userForm, setUserForm] = useState({
+    email: '', password: '', first_name: '', last_name: '',
+    role: 'Employee', organization_id: '', custom_role_id: '',
+  });
+  const [savingUser, setSavingUser] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    const orgId = user?.organization_id ?? '';
+
+    Promise.all([
+      getOrganizations().catch(() => ({ data: [] as Organization[] })),
+      getOrgUsers().catch(() => ({ data: [] as UserAccount[] })),
+      getCustomRoles().catch(() => ({ data: [] as CustomRole[] })),
+    ]).then(([orgsRes, usersRes, rolesRes]) => {
+      setOrganizations(orgsRes.data);
+      setOrgUsers(usersRes.data);
+      setCustomRoles(rolesRes.data);
+      // Pre-fill Admin's org in forms
+      if (!isSuperAdmin && orgId) {
+        setUserForm(f => ({ ...f, organization_id: orgId }));
+      }
+    }).finally(() => setLoading(false));
+  }, [isSuperAdmin, user?.organization_id]);
+
+  const handleCreateOrg = async () => {
+    if (!orgName.trim()) return;
+    setSavingOrg(true);
+    try {
+      const res = await createOrganization(orgName.trim());
+      setOrganizations(prev => [...prev, res.data]);
+      setSnack({ msg: 'Organization created!', severity: 'success' });
+      setOrgName('');
+    } catch (e) {
+      setSnack({ msg: getErrorMessage(e), severity: 'error' });
+    } finally {
+      setSavingOrg(false);
+    }
+  };
+
+  const handleCreateUser = async () => {
+    if (!userForm.email.trim() || !userForm.password || !userForm.organization_id) return;
+    setSavingUser(true);
+    try {
+      await registerUser({
+        email: userForm.email.trim(),
+        password: userForm.password,
+        first_name: userForm.first_name.trim(),
+        last_name: userForm.last_name.trim(),
+        role: userForm.role,
+        organization_id: userForm.organization_id,
+        custom_role_id: userForm.custom_role_id || undefined,
+      });
+      setSnack({ msg: 'User created successfully!', severity: 'success' });
+      setUserForm(f => ({ ...f, email: '', password: '', first_name: '', last_name: '', custom_role_id: '' }));
+      // Refresh user list
+      getOrgUsers().then(r => setOrgUsers(r.data)).catch(() => {});
+    } catch (e) {
+      setSnack({ msg: getErrorMessage(e), severity: 'error' });
+    } finally {
+      setSavingUser(false);
+    }
+  };
+
+  const handleToggleUser = async (userId: string, currentActive: boolean) => {
+    try {
+      await setUserStatus(userId, !currentActive);
+      setOrgUsers(prev => prev.map(u => u.id === userId ? { ...u, is_active: !currentActive } : u));
+      setSnack({ msg: `User ${!currentActive ? 'activated' : 'deactivated'}.`, severity: 'success' });
+    } catch (e) {
+      setSnack({ msg: getErrorMessage(e), severity: 'error' });
+    }
+  };
+
+  // Resolve tab indices accounting for SuperAdmin offset
+  const ORG_TAB   = 0;
+  const USER_TAB  = isSuperAdmin ? 1 : 0;
+  const AUDIT_TAB = isSuperAdmin ? 2 : -1;
+
+  useEffect(() => {
+    if (isSuperAdmin && tab === AUDIT_TAB) {
+      setLoadingAudit(true);
+      getAuditLogs(auditSkip, auditLimit)
+        .then(res => setAuditLogs(res.data))
+        .catch(err => setSnack({ msg: getErrorMessage(err), severity: 'error' }))
+        .finally(() => setLoadingAudit(false));
+    }
+  }, [isSuperAdmin, tab, auditSkip, auditLimit]);
+
+  const handleAuditNext = () => setAuditSkip(prev => prev + auditLimit);
+  const handleAuditPrev = () => setAuditSkip(prev => Math.max(0, prev - auditLimit));
+
+  const roleOptions = isSuperAdmin ? SUPER_ROLES : BASE_ROLES;
+
+  return (
+    <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
+      {loading && <LoadingOverlay message="Loading organization data..." />}
+
+      <Box sx={{ mb: 2 }}>
+        <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em', mb: 0.25 }}>
+          Organization Management
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.78rem' }}>
+          {isSuperAdmin ? 'Platform-wide control — manage organizations, users and audit trail.' : 'Manage users within your organization.'}
+        </Typography>
+      </Box>
+
+      <Tabs
+        value={tab}
+        onChange={(_: SyntheticEvent, v: number) => setTab(v)}
+        sx={{
+          mb: 2.5, minHeight: 36,
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
+          '& .MuiTab-root': { minHeight: 36, textTransform: 'none', fontWeight: 600, fontSize: '0.78rem', gap: 0.75 },
+          '& .Mui-selected': { color: '#60a5fa !important' },
+          '& .MuiTabs-indicator': { bgcolor: '#60a5fa', height: 2 },
+        }}
+      >
+        {TABS.map(t => <Tab key={t.label} icon={t.icon} iconPosition="start" label={t.label} />)}
+      </Tabs>
+
+      {/* ── Organizations tab (SuperAdmin only) ── */}
+      {isSuperAdmin && tab === ORG_TAB && (
+        <Grid container spacing={2}>
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>Create Organization</Typography>
+                <TextField id="org-name" label="Organization Name" fullWidth size="small" value={orgName}
+                  onChange={e => setOrgName(e.target.value)} sx={{ mb: 2 }} />
+                <Button id="org-save" variant="contained" fullWidth startIcon={<Add />}
+                  onClick={handleCreateOrg} disabled={savingOrg || !orgName.trim()}
+                  sx={{ height: 36, fontWeight: 700, borderRadius: 1.5 }}>
+                  {savingOrg ? 'Creating…' : 'Create Organization'}
+                </Button>
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 700, color: 'text.secondary' }}>
+              All Organizations ({organizations.length})
+            </Typography>
+            {organizations.length === 0 ? <EmptyList text="No organizations yet." /> : (
+              <Card sx={{ borderRadius: 2 }}>
+                <CardContent sx={{ p: 1.5 }}>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                    {organizations.map(o => (
+                      <Chip key={o.id} label={o.name}
+                        sx={{ bgcolor: 'rgba(96,165,250,0.1)', color: '#60a5fa', fontWeight: 600, fontSize: '0.72rem' }} />
+                    ))}
+                  </Box>
+                </CardContent>
+              </Card>
+            )}
+          </Grid>
+        </Grid>
+      )}
+
+      {/* ── Users tab ── */}
+      {tab === USER_TAB && (
+        <Grid container spacing={2}>
+          {/* Create user form */}
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>Register User</Typography>
+                <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
+                  <Grid size={6}>
+                    <TextField id="user-first-name" label="First Name" fullWidth size="small"
+                      value={userForm.first_name} onChange={e => setUserForm(f => ({ ...f, first_name: e.target.value }))} />
+                  </Grid>
+                  <Grid size={6}>
+                    <TextField id="user-last-name" label="Last Name" fullWidth size="small"
+                      value={userForm.last_name} onChange={e => setUserForm(f => ({ ...f, last_name: e.target.value }))} />
+                  </Grid>
+                </Grid>
+                <TextField id="user-email" label="Email" type="email" fullWidth size="small"
+                  value={userForm.email} onChange={e => setUserForm(f => ({ ...f, email: e.target.value }))} sx={{ mb: 1.5 }} />
+                <TextField id="user-password" label="Password" type="password" fullWidth size="small"
+                  value={userForm.password} onChange={e => setUserForm(f => ({ ...f, password: e.target.value }))} sx={{ mb: 1.5 }} />
+
+                <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
+                  {/* Tier role — SuperAdmin sees all options; Admin sees limited */}
+                  <Grid size={6}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel id="user-role-label">Tier Role</InputLabel>
+                      <Select labelId="user-role-label" id="user-role" label="Tier Role"
+                        value={userForm.role}
+                        onChange={(e: SelectChangeEvent) => setUserForm(f => ({ ...f, role: e.target.value }))}>
+                        {roleOptions.map(r => <MenuItem key={r} value={r}>{r}</MenuItem>)}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                  {/* Custom role — dynamic org roles */}
+                  <Grid size={6}>
+                    <FormControl fullWidth size="small" disabled={customRoles.length === 0}>
+                      <InputLabel id="user-custom-role-label">Custom Role</InputLabel>
+                      <Select labelId="user-custom-role-label" id="user-custom-role" label="Custom Role"
+                        value={userForm.custom_role_id}
+                        onChange={(e: SelectChangeEvent) => setUserForm(f => ({ ...f, custom_role_id: e.target.value }))}>
+                        <MenuItem value="">None</MenuItem>
+                        {customRoles.map(r => <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>)}
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                </Grid>
+
+                {/* Organization selector — SuperAdmin sees all; Admin locked to own */}
+                {isSuperAdmin ? (
+                  <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
+                    <InputLabel id="user-org-label">Organization</InputLabel>
+                    <Select labelId="user-org-label" id="user-organization" label="Organization"
+                      value={userForm.organization_id}
+                      onChange={(e: SelectChangeEvent) => setUserForm(f => ({ ...f, organization_id: e.target.value }))}>
+                      {organizations.map(o => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
+                    </Select>
+                  </FormControl>
+                ) : (
+                  <TextField label="Organization" fullWidth size="small" sx={{ mb: 1.5 }}
+                    value={organizations.find(o => o.id === user?.organization_id)?.name ?? ''}
+                    disabled slotProps={{ input: { readOnly: true } }} />
+                )}
+
+                <Button id="user-save" variant="contained" fullWidth startIcon={<Add />}
+                  onClick={handleCreateUser}
+                  disabled={savingUser || !userForm.email.trim() || !userForm.password || !userForm.organization_id}
+                  sx={{ height: 36, fontWeight: 700, borderRadius: 1.5 }}>
+                  {savingUser ? 'Creating…' : 'Register User'}
+                </Button>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* User list */}
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 700, color: 'text.secondary' }}>
+              {isSuperAdmin ? 'All Users' : 'Users in Organization'} ({orgUsers.length})
+            </Typography>
+            {orgUsers.length === 0 ? <EmptyList text="No users found." /> : (
+              <Card sx={{ borderRadius: 2 }}>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        {['Name', 'Email', 'Role', 'Organization', 'Custom Role', 'Status', 'Toggle'].map(h => (
+                          <TableCell key={h} sx={{ fontSize: '0.7rem', fontWeight: 700, color: 'text.secondary', py: 1 }}>{h}</TableCell>
+                        ))}
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {orgUsers.map(u => {
+                        const roleStyle = ROLE_COLOR[u.role] ?? { color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' };
+                        const customRole = customRoles.find(r => r.id === u.custom_role_id);
+                        const isSelf = u.id === user?.id;
+                        const canModify = isSuperAdmin
+                          ? !isSelf
+                          : (isAdmin ? (u.role !== 'SuperAdmin' && u.role !== 'Admin') : false);
+                        return (
+                          <TableRow key={u.id} hover sx={{ opacity: u.is_active ? 1 : 0.5 }}>
+                            <TableCell sx={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                              {u.first_name} {u.last_name}
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>{u.email}</TableCell>
+                            <TableCell>
+                              <Chip label={u.role} size="small"
+                                sx={{ bgcolor: roleStyle.bg, color: roleStyle.color, fontWeight: 700, fontSize: '0.62rem', border: `1px solid ${roleStyle.color}30` }} />
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                              {u.organization_name || organizations.find(o => o.id === u.organization_id)?.name || '—'}
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
+                              {customRole ? (
+                                <Chip label={customRole.name} size="small"
+                                  sx={{ bgcolor: 'rgba(255,255,255,0.05)', fontSize: '0.62rem', color: 'text.secondary' }} />
+                              ) : '—'}
+                            </TableCell>
+                            <TableCell>
+                              <Chip
+                                  label={u.is_active ? 'Active' : 'Inactive'}
+                                  size="small"
+                                  sx={{
+                                    bgcolor: u.is_active ? 'rgba(16,185,129,0.12)' : 'rgba(239,68,68,0.1)',
+                                    color: u.is_active ? '#10B981' : '#EF4444',
+                                    fontWeight: 700, fontSize: '0.62rem',
+                                  }}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Tooltip title={isSelf ? 'Cannot modify your own account' : !canModify ? 'Insufficient permissions' : u.is_active ? 'Deactivate user' : 'Activate user'}>
+                                <span>
+                                  <Switch
+                                    size="small"
+                                    checked={u.is_active}
+                                    disabled={!canModify}
+                                    onChange={() => handleToggleUser(u.id, u.is_active)}
+                                    sx={{
+                                      '& .MuiSwitch-switchBase.Mui-checked': { color: '#10B981' },
+                                      '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: '#10B981' },
+                                    }}
+                                  />
+                                </span>
+                              </Tooltip>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Card>
+            )}
+          </Grid>
+        </Grid>
+      )}
+
+      {/* ── Audit Logs tab (SuperAdmin only) ── */}
+      {isSuperAdmin && tab === AUDIT_TAB && (
+        <Card sx={{ borderRadius: 2, position: 'relative' }}>
+          {loadingAudit && <LoadingOverlay message="Loading audit logs..." />}
+          <CardContent sx={{ p: 0 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                System Audit Trail
+              </Typography>
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<History />}
+                onClick={() => {
+                  setLoadingAudit(true);
+                  getAuditLogs(auditSkip, auditLimit)
+                    .then(res => setAuditLogs(res.data))
+                    .catch(err => setSnack({ msg: getErrorMessage(err), severity: 'error' }))
+                    .finally(() => setLoadingAudit(false));
+                }}
+                sx={{ height: 30, textTransform: 'none', fontSize: '0.72rem' }}
+              >
+                Refresh Log
+              </Button>
+            </Box>
+            
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    {['Timestamp', 'User', 'IP Address', 'Action', 'Target Entity', 'Details'].map(h => (
+                      <TableCell key={h} sx={{ fontSize: '0.7rem', fontWeight: 700, color: 'text.secondary', py: 1 }}>{h}</TableCell>
+                    ))}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {auditLogs.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
+                        <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>No audit logs recorded.</Typography>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    auditLogs.map(log => (
+                      <TableRow key={log.id} hover>
+                        <TableCell sx={{ fontSize: '0.7rem', color: 'text.secondary', whiteSpace: 'nowrap' }}>
+                          {new Date(log.timestamp).toLocaleString()}
+                        </TableCell>
+                        <TableCell>
+                          {log.user ? (
+                            <Box>
+                              <Typography variant="body2" sx={{ fontSize: '0.75rem', fontWeight: 600 }}>
+                                {log.user.first_name} {log.user.last_name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.62rem', display: 'block' }}>
+                                {log.user.email}
+                              </Typography>
+                            </Box>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem', fontStyle: 'italic' }}>
+                              System / Anonymous
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ fontSize: '0.72rem', color: 'text.secondary' }}>
+                          {log.ip_address || '—'}
+                        </TableCell>
+                        <TableCell>
+                          <Chip
+                            label={log.action}
+                            size="small"
+                            sx={{
+                              bgcolor: 'rgba(96,165,250,0.08)',
+                              color: '#60a5fa',
+                              fontWeight: 600,
+                              fontSize: '0.65rem',
+                              fontFamily: 'monospace',
+                              height: 20
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ fontSize: '0.72rem', fontWeight: 500 }}>
+                          {log.entity_affected || '—'}
+                        </TableCell>
+                        <TableCell sx={{ fontSize: '0.68rem', color: 'text.secondary', fontFamily: 'monospace' }}>
+                          {log.details ? JSON.stringify(log.details) : '—'}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+
+            {/* Pagination controls */}
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', p: 1.5, gap: 1 }}>
+              <Button
+                size="small"
+                disabled={auditSkip === 0}
+                onClick={handleAuditPrev}
+                sx={{ fontSize: '0.7rem' }}
+              >
+                Previous
+              </Button>
+              <Typography variant="caption" sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
+                Page {Math.floor(auditSkip / auditLimit) + 1}
+              </Typography>
+              <Button
+                size="small"
+                disabled={auditLogs.length < auditLimit}
+                onClick={handleAuditNext}
+                sx={{ fontSize: '0.7rem' }}
+              >
+                Next
+              </Button>
+            </Box>
+          </CardContent>
+        </Card>
+      )}
+
+      <Snackbar
+        open={!!snack.msg}
+        autoHideDuration={4000}
+        onClose={() => setSnack(s => ({ ...s, msg: '' }))}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert severity={snack.severity} variant="filled" sx={{ borderRadius: 2, fontSize: '0.78rem' }}>
+          {snack.msg}
+        </Alert>
+      </Snackbar>
+    </Box>
+  );
+}

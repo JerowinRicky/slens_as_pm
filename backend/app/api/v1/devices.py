@@ -1,0 +1,435 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, desc, and_
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
+from uuid import UUID
+from pydantic import BaseModel
+
+from app.db.session import get_db
+from app.services.device_service import DeviceService
+from app.schemas.device import (
+    DeviceRegister, DeviceApprove, DeviceResponse, DeviceUpdateUserName,
+    DeviceInventoryPayload, DevicePolicyAssign, DeviceAssignTeam
+)
+from app.schemas.log import AlertResponse
+from app.models.log import ApplicationLog, BrowserLog, Alert
+from app.models.device import Device
+from app.api.dependencies import get_current_active_user, RoleChecker, PermissionChecker, AdminOrAboveChecker, get_current_device
+from app.models.user import User
+from app.auth.jwt import create_enrollment_token
+import app.audit as audit
+
+router = APIRouter(prefix="/devices", tags=["devices"])
+
+@router.get("/enrollment-token")
+async def get_enrollment_token(
+    org_id: Optional[UUID] = None,
+    current_user: User = Depends(AdminOrAboveChecker()),
+    db: AsyncSession = Depends(get_db)
+):
+    if current_user.role == "Admin" and org_id and org_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Cannot get enrollment token for another organization.")
+    target_org_id = (org_id if current_user.role == "SuperAdmin" else None) or current_user.organization_id
+    token = create_enrollment_token(target_org_id)
+    return {"enrollment_token": token}
+
+class AgentTokenRequest(BaseModel):
+    device_id: UUID
+    mac_address: str
+
+class AgentTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+@router.post("/register", response_model=DeviceResponse)
+async def register_device(
+    payload: DeviceRegister,
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.register_device(payload)
+    return device
+
+@router.post("/token", response_model=AgentTokenResponse)
+async def authenticate_agent(
+    payload: AgentTokenRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    token = await device_service.authenticate_agent(payload.device_id, payload.mac_address)
+    return {"access_token": token}
+
+@router.post("/inventory")
+async def update_device_inventory(
+    payload: DeviceInventoryPayload,
+    current_device: Device = Depends(get_current_device),
+    db: AsyncSession = Depends(get_db)
+):
+    if payload.os_version:
+        current_device.os_version = payload.os_version
+    if payload.cpu_model:
+        current_device.cpu_model = payload.cpu_model
+    if payload.ram_bytes:
+        current_device.ram_bytes = payload.ram_bytes
+    if payload.agent_version:
+        current_device.agent_version = payload.agent_version
+    if payload.hostname:
+        current_device.hostname = payload.hostname
+    current_device.updated_at = datetime.now(timezone.utc)
+
+    device_service = DeviceService(db)
+    status_state = await device_service.device_repo.get_or_create_status(current_device.id)
+    if payload.active_user:
+        status_state.current_user = payload.active_user
+    status_state.is_online = True
+    status_state.last_seen_at = datetime.now(timezone.utc)
+    if payload.local_ip:
+        status_state.public_ip = payload.local_ip
+
+    await db.commit()
+    return {"status": "success", "message": "Inventory recorded"}
+
+@router.get("/", response_model=List[DeviceResponse])
+async def list_devices(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    devices = await device_service.list_devices(current_user.organization_id)
+    return devices
+
+@router.get("/history", response_model=List[DeviceResponse])
+async def list_deleted_devices(
+    current_user: User = Depends(AdminOrAboveChecker()),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
+    deleted_devices = await device_service.list_deleted_devices(org_id)
+    return deleted_devices
+
+@router.put("/{device_id}/approve", response_model=DeviceResponse)
+async def approve_device(
+    request: Request,
+    device_id: UUID,
+    payload: DeviceApprove,
+    current_user: User = Depends(PermissionChecker("approve_devices")),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.approve_device(device_id, payload)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(db, user_id=current_user.id, action="DEVICE_APPROVED", entity_affected="Device",
+                       details={"device_id": str(device_id), "hostname": device.hostname, "policy_id": str(payload.policy_id) if payload.policy_id else None},
+                       ip_address=ip_addr)
+    return device
+
+@router.put("/{device_id}/block", response_model=DeviceResponse)
+async def block_device(
+    request: Request,
+    device_id: UUID,
+    current_user: User = Depends(PermissionChecker("block_devices")),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.block_device(device_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(db, user_id=current_user.id, action="DEVICE_BLOCKED", entity_affected="Device",
+                       details={"device_id": str(device_id), "hostname": device.hostname},
+                       ip_address=ip_addr)
+    return device
+
+
+@router.put("/{device_id}/user-name", response_model=DeviceResponse)
+async def update_device_user_name(
+    device_id: UUID,
+    payload: DeviceUpdateUserName,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+    device.custom_user_name = payload.custom_user_name
+    device.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return await device_service.device_repo.get_with_status(device.id)
+
+@router.put("/{device_id}/policy", response_model=DeviceResponse)
+async def update_device_policy(
+    request: Request,
+    device_id: UUID,
+    payload: DevicePolicyAssign,
+    current_user: User = Depends(PermissionChecker("approve_devices")),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
+    device = await device_service.change_device_policy(device_id, payload.policy_id, org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="DEVICE_POLICY_UPDATED",
+        entity_affected="Device",
+        details={"device_id": str(device_id), "hostname": device.hostname, "policy_id": str(payload.policy_id) if payload.policy_id else None},
+        ip_address=ip_addr
+    )
+    return device
+
+@router.put("/{device_id}/team", response_model=DeviceResponse)
+async def update_device_team(
+    request: Request,
+    device_id: UUID,
+    payload: DeviceAssignTeam,
+    current_user: User = Depends(AdminOrAboveChecker()),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
+    device = await device_service.assign_device_team(device_id, payload.team_id, org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="DEVICE_TEAM_ASSIGNED",
+        entity_affected="Device",
+        details={"device_id": str(device_id), "hostname": device.hostname, "team_id": str(payload.team_id) if payload.team_id else None},
+        ip_address=ip_addr
+    )
+    return device
+
+
+@router.delete("/{device_id}")
+async def delete_device(
+    request: Request,
+    device_id: UUID,
+    current_user: User = Depends(AdminOrAboveChecker()),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
+    device = await device_service.delete_device(device_id, org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="DEVICE_DELETED",
+        entity_affected="Device",
+        details={"device_id": str(device_id), "hostname": device.hostname},
+        ip_address=ip_addr
+    )
+    return {"status": "success", "message": f"Device {device.hostname} deleted successfully"}
+
+
+@router.get("/{device_id}", response_model=DeviceResponse)
+async def get_device(
+    device_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, current_user.organization_id)
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    return device
+
+
+@router.get("/{device_id}/top-apps")
+async def get_device_top_apps(
+    device_id: UUID,
+    hours: int = 24,
+    limit: int = 10,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    if start_date and end_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    elif start_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.now(timezone.utc)
+    else:
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        until = datetime.now(timezone.utc)
+
+    rows = await db.execute(
+        select(
+            ApplicationLog.app_name,
+            ApplicationLog.category,
+            ApplicationLog.productivity_status,
+            func.sum(ApplicationLog.duration_seconds).label("total_seconds")
+        )
+        .where(
+            ApplicationLog.device_id == device_id,
+            ApplicationLog.start_time >= since,
+            ApplicationLog.start_time <= until,
+        )
+        .group_by(
+            ApplicationLog.app_name,
+            ApplicationLog.category,
+            ApplicationLog.productivity_status,
+        )
+        .order_by(desc("total_seconds"))
+        .limit(limit)
+    )
+    return [
+        {
+            "app_name": r.app_name,
+            "category": r.category,
+            "productivity": r.productivity_status,
+            "total_seconds": int(r.total_seconds or 0),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/{device_id}/top-sites")
+async def get_device_top_sites(
+    device_id: UUID,
+    hours: int = 24,
+    limit: int = 10,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    if start_date and end_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    elif start_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.now(timezone.utc)
+    else:
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        until = datetime.now(timezone.utc)
+
+    rows = await db.execute(
+        select(
+            BrowserLog.domain,
+            BrowserLog.productivity_status,
+            func.sum(BrowserLog.duration_seconds).label("total_seconds")
+        )
+        .where(
+            BrowserLog.device_id == device_id,
+            BrowserLog.start_time >= since,
+            BrowserLog.start_time <= until,
+        )
+        .group_by(BrowserLog.domain, BrowserLog.productivity_status)
+        .order_by(desc("total_seconds"))
+        .limit(limit)
+    )
+    return [
+        {
+            "domain": r.domain,
+            "productivity": r.productivity_status,
+            "total_seconds": int(r.total_seconds or 0),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/{device_id}/recent-apps")
+async def get_device_recent_apps(
+    device_id: UUID,
+    limit: int = 50,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    rows = await db.execute(
+        select(ApplicationLog)
+        .where(ApplicationLog.device_id == device_id)
+        .order_by(desc(ApplicationLog.start_time))
+        .limit(limit)
+    )
+    return [
+        {
+            "id": r.id,
+            "user_identity": r.user_identity,
+            "app_name": r.app_name,
+            "window_title": r.window_title,
+            "executable_path": r.executable_path,
+            "start_time": r.start_time.isoformat(),
+            "end_time": r.end_time.isoformat(),
+            "duration_seconds": r.duration_seconds,
+            "productivity_status": r.productivity_status,
+            "category": r.category
+        }
+        for r in rows.scalars().all()
+    ]
+
+
+@router.get("/{device_id}/recent-sites")
+async def get_device_recent_sites(
+    device_id: UUID,
+    limit: int = 50,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    rows = await db.execute(
+        select(BrowserLog)
+        .where(BrowserLog.device_id == device_id)
+        .order_by(desc(BrowserLog.start_time))
+        .limit(limit)
+    )
+    return [
+        {
+            "id": r.id,
+            "user_identity": r.user_identity,
+            "browser_name": r.browser_name,
+            "url": r.url,
+            "domain": r.domain,
+            "page_title": r.page_title,
+            "start_time": r.start_time.isoformat(),
+            "end_time": r.end_time.isoformat(),
+            "duration_seconds": r.duration_seconds,
+            "productivity_status": r.productivity_status,
+            "category": r.category
+        }
+        for r in rows.scalars().all()
+    ]
+
+
+@router.get("/{device_id}/alerts", response_model=List[AlertResponse])
+async def get_device_alerts(
+    device_id: UUID,
+    limit: int = 50,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    rows = await db.execute(
+        select(Alert)
+        .where(Alert.device_id == device_id)
+        .order_by(desc(Alert.created_at))
+        .limit(limit)
+    )
+    return rows.scalars().all()

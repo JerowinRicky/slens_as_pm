@@ -1,0 +1,128 @@
+"""
+Connection manager for live screen streaming relay between client agents and viewer dashboards.
+"""
+from __future__ import annotations
+
+import json
+from typing import Dict, Set, Optional
+from fastapi import WebSocket
+import asyncio
+import logging
+
+logger = logging.getLogger("emp_backend.live_stream")
+
+class LiveStreamManager:
+    def __init__(self):
+        # device_id (str) -> agent WebSocket
+        self._agents: Dict[str, WebSocket] = {}
+        # device_id (str) -> set of viewer WebSockets
+        self._viewers: Dict[str, Set[WebSocket]] = {}
+        # lock for thread-safe state modification
+        self._lock = asyncio.Lock()
+
+    async def register_agent(self, device_id: str, websocket: WebSocket):
+        await websocket.accept()
+        async with self._lock:
+            self._agents[device_id] = websocket
+            # If viewers are already waiting for this device, immediately request stream
+            has_viewers = len(self._viewers.get(device_id, set())) > 0
+        
+        logger.info(f"Agent connected to live stream hub: {device_id} (viewers waiting: {has_viewers})")
+        if has_viewers:
+            await self._notify_agent(device_id, {"command": "START_STREAM", "fps": 30, "quality": 55})
+
+    async def unregister_agent(self, device_id: str, websocket: WebSocket):
+        async with self._lock:
+            if self._agents.get(device_id) == websocket:
+                del self._agents[device_id]
+                viewers = list(self._viewers.get(device_id, set()))
+            else:
+                viewers = []
+        
+        logger.info(f"Agent disconnected from live stream hub: {device_id}")
+        # Notify all waiting viewers that agent disconnected
+        disconnect_msg = json.dumps({"event": "agent_disconnected", "device_id": device_id})
+        for viewer in viewers:
+            try:
+                await viewer.send_text(disconnect_msg)
+            except Exception:
+                pass
+
+    async def register_viewer(self, device_id: str, websocket: WebSocket):
+        await websocket.accept()
+        should_start = False
+        async with self._lock:
+            if device_id not in self._viewers:
+                self._viewers[device_id] = set()
+            self._viewers[device_id].add(websocket)
+            # If this is the first viewer and agent is online, command agent to start
+            if len(self._viewers[device_id]) == 1 and device_id in self._agents:
+                should_start = True
+            is_agent_online = device_id in self._agents
+
+        logger.info(f"Viewer joined live stream for device {device_id} (agent online: {is_agent_online})")
+        
+        # Inform viewer about agent presence
+        await websocket.send_text(json.dumps({
+            "event": "status",
+            "agent_online": is_agent_online,
+            "device_id": device_id
+        }))
+
+        if should_start:
+            await self._notify_agent(device_id, {"command": "START_STREAM", "fps": 30, "quality": 55})
+
+    async def forward_command_to_agent(self, device_id: str, payload: dict):
+        """Forward a control command (such as SET_FPS or CONFIG) from a viewer to the target agent."""
+        await self._notify_agent(device_id, payload)
+
+    async def unregister_viewer(self, device_id: str, websocket: WebSocket):
+        should_stop = False
+        async with self._lock:
+            if device_id in self._viewers:
+                self._viewers[device_id].discard(websocket)
+                if len(self._viewers[device_id]) == 0:
+                    del self._viewers[device_id]
+                    should_stop = device_id in self._agents
+
+        logger.info(f"Viewer left live stream for device {device_id} (remaining viewers: {len(self._viewers.get(device_id, set()))})")
+        if should_stop:
+            await self._notify_agent(device_id, {"command": "STOP_STREAM"})
+
+    async def relay_frame_from_agent(self, device_id: str, data: bytes):
+        """Relay binary image frame (JPEG/WebP) to all connected viewers of device_id."""
+        async with self._lock:
+            viewers = list(self._viewers.get(device_id, set()))
+
+        dead_viewers = []
+        for viewer in viewers:
+            try:
+                await viewer.send_bytes(data)
+            except Exception:
+                dead_viewers.append(viewer)
+
+        if dead_viewers:
+            async with self._lock:
+                for dv in dead_viewers:
+                    if device_id in self._viewers:
+                        self._viewers[device_id].discard(dv)
+
+    async def is_agent_streaming_available(self, device_id: str) -> bool:
+        async with self._lock:
+            return device_id in self._agents
+
+    def get_connected_agent_ids(self) -> Set[str]:
+        return set(self._agents.keys())
+
+    async def _notify_agent(self, device_id: str, payload: dict):
+        agent_ws: Optional[WebSocket] = None
+        async with self._lock:
+            agent_ws = self._agents.get(device_id)
+
+        if agent_ws:
+            try:
+                await agent_ws.send_text(json.dumps(payload))
+            except Exception as e:
+                logger.error(f"Failed to send command to agent {device_id}: {e}")
+
+live_manager = LiveStreamManager()
