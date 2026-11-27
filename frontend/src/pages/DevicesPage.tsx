@@ -307,8 +307,8 @@ export default function DevicesPage() {
           {/* Left: Default Filter Chips & Active Team */}
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, mr: 0.5 }}>
-              <Group sx={{ fontSize: 20, color: '#13368A' }} />
-              <Typography variant="body2" sx={{ fontWeight: 700, color: '#1e293b' }}>
+              <Group sx={{ fontSize: 20, color: '#2563EB' }} />
+              <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A' }}>
                 Filter:
               </Typography>
             </Box>
@@ -320,10 +320,10 @@ export default function DevicesPage() {
               sx={{
                 fontWeight: 600,
                 cursor: 'pointer',
-                bgcolor: selectedTeamFilter === 'all' ? '#13368A' : 'rgba(19,54,138,0.06)',
+                bgcolor: selectedTeamFilter === 'all' ? '#2563EB' : '#F1F5F9',
                 color: selectedTeamFilter === 'all' ? '#ffffff' : '#334155',
                 '&:hover': {
-                  bgcolor: selectedTeamFilter === 'all' ? '#0D2766' : 'rgba(19,54,138,0.12)',
+                  bgcolor: selectedTeamFilter === 'all' ? '#1D4ED8' : '#E2E8F0',
                 },
               }}
             />
@@ -375,7 +375,7 @@ export default function DevicesPage() {
                   onDelete={() => setSelectedTeamFilter('all')}
                   sx={{
                     fontWeight: 600,
-                    bgcolor: '#13368A',
+                    bgcolor: '#2563EB',
                     color: '#ffffff',
                     '& .MuiChip-deleteIcon': { color: '#ffffff', '&:hover': { color: '#f1f5f9' } },
                   }}
@@ -396,13 +396,13 @@ export default function DevicesPage() {
               textTransform: 'none',
               fontWeight: 600,
               fontSize: '0.78rem',
-              borderRadius: '6px',
-              bgcolor: teamsPanelOpen ? '#13368A' : 'transparent',
-              color: teamsPanelOpen ? '#ffffff' : '#13368A',
-              borderColor: '#13368A',
+              borderRadius: '8px',
+              bgcolor: teamsPanelOpen ? '#2563EB' : '#ffffff',
+              color: teamsPanelOpen ? '#ffffff' : '#334155',
+              borderColor: teamsPanelOpen ? '#2563EB' : '#E2E8F0',
               '&:hover': {
-                bgcolor: teamsPanelOpen ? '#0D2766' : 'rgba(19,54,138,0.06)',
-                borderColor: '#13368A',
+                bgcolor: teamsPanelOpen ? '#1D4ED8' : '#F8FAFC',
+                borderColor: teamsPanelOpen ? '#1D4ED8' : '#CBD5E1',
               },
             }}
           >
@@ -463,13 +463,13 @@ export default function DevicesPage() {
                     sx={{
                       height: 30,
                       px: 1.5,
-                      bgcolor: '#13368A',
+                      bgcolor: '#2563EB',
                       color: '#ffffff',
                       textTransform: 'none',
                       fontWeight: 600,
                       fontSize: '0.78rem',
-                      borderRadius: '6px',
-                      '&:hover': { bgcolor: '#0D2766' },
+                      borderRadius: '8px',
+                      '&:hover': { bgcolor: '#1D4ED8' },
                     }}
                   >
                     Create Team
@@ -490,7 +490,7 @@ export default function DevicesPage() {
                     variant="outlined"
                     startIcon={<Add />}
                     onClick={handleOpenCreateTeam}
-                    sx={{ textTransform: 'none', color: '#13368A', borderColor: '#13368A' }}
+                    sx={{ textTransform: 'none', color: '#2563EB', borderColor: '#2563EB' }}
                   >
                     Create Your First Team
                   </Button>
@@ -519,15 +519,14 @@ export default function DevicesPage() {
                         sx={{
                           p: 1.5,
                           cursor: 'pointer',
-                          borderRadius: 2,
-                          border: '2px solid',
-                          borderColor: isSelected ? '#13368A' : '#e2e8f0',
-                          bgcolor: isSelected ? '#ffffff' : '#ffffff',
-                          boxShadow: isSelected ? '0 4px 12px rgba(19, 54, 138, 0.12)' : '0 1px 2px rgba(0,0,0,0.03)',
+                          borderRadius: 2.5,
+                          border: isSelected ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                          bgcolor: '#ffffff',
+                          boxShadow: isSelected ? '0 4px 12px rgba(37, 99, 235, 0.1)' : '0 1px 2px rgba(15, 23, 42, 0.04)',
                           transition: 'all 0.15s ease',
                           '&:hover': {
-                            borderColor: isSelected ? '#13368A' : '#94a3b8',
-                            boxShadow: '0 4px 8px rgba(0,0,0,0.06)',
+                            borderColor: isSelected ? '#2563EB' : '#CBD5E1',
+                            boxShadow: '0 4px 8px rgba(15, 23, 42, 0.06)',
                           },
                           display: 'flex',
                           flexDirection: 'column',
@@ -542,8 +541,8 @@ export default function DevicesPage() {
                                 width: 28,
                                 height: 28,
                                 borderRadius: 1.5,
-                                bgcolor: isSelected ? '#13368A' : 'rgba(19,54,138,0.08)',
-                                color: isSelected ? '#ffffff' : '#13368A',
+                                bgcolor: isSelected ? '#2563EB' : '#EFF6FF',
+                                color: isSelected ? '#ffffff' : '#2563EB',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -554,7 +553,7 @@ export default function DevicesPage() {
                               {t.name.charAt(0).toUpperCase()}
                             </Box>
                             <Box>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#1e293b', lineHeight: 1.2 }}>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.2 }}>
                                 {t.name}
                               </Typography>
                               <Typography variant="caption" color="text.secondary">
@@ -571,7 +570,7 @@ export default function DevicesPage() {
                                 sx={{
                                   p: 0.5,
                                   color: '#64748B',
-                                  '&:hover': { color: '#13368A', bgcolor: 'rgba(19,54,138,0.08)' },
+                                  '&:hover': { color: '#2563EB', bgcolor: '#EFF6FF' },
                                 }}
                               >
                                 <Edit sx={{ fontSize: 16 }} />
@@ -584,8 +583,8 @@ export default function DevicesPage() {
 
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.5 }}>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6 }}>
-                            <Security sx={{ fontSize: 14, color: t.policy_name ? '#13368A' : '#94a3b8' }} />
-                            <Typography variant="caption" sx={{ fontWeight: 600, color: t.policy_name ? '#13368A' : '#64748B' }}>
+                            <Security sx={{ fontSize: 14, color: t.policy_name ? '#2563EB' : '#94a3b8' }} />
+                            <Typography variant="caption" sx={{ fontWeight: 600, color: t.policy_name ? '#2563EB' : '#64748B' }}>
                               {t.policy_name ? `Policy: ${t.policy_name}` : 'Org Default Policy'}
                             </Typography>
                           </Box>
@@ -598,7 +597,7 @@ export default function DevicesPage() {
                               height: 20,
                               fontSize: '0.68rem',
                               fontWeight: 700,
-                              bgcolor: isSelected ? '#13368A' : 'rgba(100,116,139,0.08)',
+                              bgcolor: isSelected ? '#2563EB' : '#F1F5F9',
                               color: isSelected ? '#ffffff' : '#64748B',
                             }}
                           />
@@ -627,7 +626,7 @@ export default function DevicesPage() {
                 ? [...Array(5)].map((_, i) => (
                   <TableRow key={i}>
                     {[...Array(11)].map((__, j) => (
-                      <TableCell key={j}><Skeleton sx={{ bgcolor: 'rgba(252,250,237,0.05)' }} /></TableCell>
+                      <TableCell key={j}><Skeleton sx={{ bgcolor: '#F1F5F9' }} /></TableCell>
                     ))}
                   </TableRow>
                 ))
@@ -637,7 +636,7 @@ export default function DevicesPage() {
                     <TableRow
                       key={d.id}
                       hover
-                      sx={{ '&:hover': { bgcolor: 'rgba(18,51,144,0.08)' } }}
+                      sx={{ '&:hover': { bgcolor: '#F8FAFC' } }}
                     >
                       <TableCell>
                         <Link to={`/device/${d.id}`} style={{ textDecoration: 'none' }}>
@@ -681,13 +680,13 @@ export default function DevicesPage() {
                             variant={d.team_name ? 'filled' : 'outlined'}
                             onClick={() => isAdminOrAbove && handleOpenAssignTeam(d)}
                             sx={{
-                              bgcolor: d.team_name ? 'rgba(19, 54, 138, 0.08)' : 'transparent',
-                              color: d.team_name ? '#13368A' : 'text.secondary',
-                              borderColor: d.team_name ? 'rgba(19, 54, 138, 0.25)' : 'rgba(100,116,139,0.25)',
+                              bgcolor: d.team_name ? '#EFF6FF' : 'transparent',
+                              color: d.team_name ? '#2563EB' : 'text.secondary',
+                              borderColor: d.team_name ? '#DBEAFE' : '#E2E8F0',
                               fontWeight: 600,
                               fontSize: '0.72rem',
                               cursor: isAdminOrAbove ? 'pointer' : 'default',
-                              '&:hover': isAdminOrAbove ? { bgcolor: 'rgba(19, 54, 138, 0.16)' } : undefined,
+                              '&:hover': isAdminOrAbove ? { bgcolor: '#DBEAFE' } : undefined,
                             }}
                           />
                         </Tooltip>
@@ -702,7 +701,7 @@ export default function DevicesPage() {
                       <TableCell>{fmtBytes(d.ram_bytes)}</TableCell>
                       <TableCell>
                         <Chip label={d.agent_version} size="small" variant="outlined"
-                          sx={{ borderColor: 'rgba(252,250,237,0.15)', color: 'text.secondary', fontSize: '0.7rem' }} />
+                          sx={{ borderColor: '#E2E8F0', color: 'text.secondary', fontSize: '0.7rem' }} />
                       </TableCell>
                       <TableCell>
                         <Chip
@@ -749,7 +748,7 @@ export default function DevicesPage() {
                         </Tooltip>
                         {isAdminOrAbove && (
                           <Tooltip title="Assign / Change Policy">
-                            <IconButton size="small" sx={{ color: '#13368A', mr: 0.5 }} onClick={() => handleOpenPolicyChange(d)}>
+                            <IconButton size="small" sx={{ color: '#2563EB', mr: 0.5 }} onClick={() => handleOpenPolicyChange(d)}>
                               <Security fontSize="small" />
                             </IconButton>
                           </Tooltip>
@@ -829,7 +828,7 @@ export default function DevicesPage() {
                           <Button
                             size="small"
                             variant="text"
-                            sx={{ minWidth: 'auto', p: 0, px: 0.5, fontSize: '0.72rem', textTransform: 'none', color: '#13368A', fontWeight: 600 }}
+                            sx={{ minWidth: 'auto', p: 0, px: 0.5, fontSize: '0.72rem', textTransform: 'none', color: '#2563EB', fontWeight: 600 }}
                             onClick={() => handleOpenAssignTeam(selectedDevice)}
                           >
                             Change Team
@@ -839,7 +838,7 @@ export default function DevicesPage() {
                           <Button
                             size="small"
                             variant="text"
-                            sx={{ minWidth: 'auto', p: 0, px: 0.5, fontSize: '0.72rem', textTransform: 'none', color: '#13368A', fontWeight: 600 }}
+                            sx={{ minWidth: 'auto', p: 0, px: 0.5, fontSize: '0.72rem', textTransform: 'none', color: '#2563EB', fontWeight: 600 }}
                             onClick={() => handleOpenPolicyChange(selectedDevice)}
                           >
                             Change Policy
@@ -902,7 +901,7 @@ export default function DevicesPage() {
                         variant="determinate"
                         value={value || 0}
                         color={(value || 0) > 85 ? 'error' : 'secondary'}
-                        sx={{ height: 6, borderRadius: 3, bgcolor: 'rgba(255,255,255,0.05)' }}
+                        sx={{ height: 6, borderRadius: 3, bgcolor: '#F1F5F9' }}
                       />
                     </Box>
                   ))}
@@ -1147,7 +1146,7 @@ export default function DevicesPage() {
           </DialogTitle>
           <DialogContent dividers sx={{ p: 3 }}>
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1, borderBottom: '1px solid #E2E8F0' }}>
                 <Typography variant="caption" color="text.secondary">Current Status</Typography>
                 <Chip label="Deleted" size="small" sx={{ bgcolor: 'rgba(239,68,68,0.12)', color: '#EF4444', fontWeight: 700, border: '1px solid #EF444440' }} />
               </Box>
@@ -1186,8 +1185,8 @@ export default function DevicesPage() {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Security sx={{ fontSize: 20 }} />
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Security sx={{ fontSize: 20, color: '#2563EB' }} />
           Assign Monitoring Policy
         </DialogTitle>
         <DialogContent sx={{ pt: 1 }}>
@@ -1221,7 +1220,7 @@ export default function DevicesPage() {
             variant="contained"
             onClick={handleSavePolicyChange}
             disabled={policySaving}
-            sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#13368A', '&:hover': { bgcolor: '#0D2766' } }}
+            sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#2563EB', '&:hover': { bgcolor: '#1D4ED8' } }}
           >
             {policySaving ? 'Saving...' : 'Save Policy'}
           </Button>
@@ -1235,9 +1234,9 @@ export default function DevicesPage() {
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <GroupWork sx={{ fontSize: 22 }} />
+            <GroupWork sx={{ fontSize: 22, color: '#2563EB' }} />
             {editingTeam ? `Edit Team: ${editingTeam.name}` : 'Create Device Team'}
           </Box>
           <IconButton size="small" onClick={() => setTeamModalOpen(false)} sx={{ color: '#64748B' }}>
@@ -1343,7 +1342,7 @@ export default function DevicesPage() {
               variant="contained"
               onClick={handleSaveTeam}
               disabled={teamSaving}
-              sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#13368A', '&:hover': { bgcolor: '#0D2766' } }}
+              sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#2563EB', '&:hover': { bgcolor: '#1D4ED8' } }}
             >
               {teamSaving ? 'Saving...' : (editingTeam ? 'Save Changes' : 'Create Team')}
             </Button>
@@ -1394,8 +1393,8 @@ export default function DevicesPage() {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-          <GroupWork sx={{ fontSize: 20 }} />
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <GroupWork sx={{ fontSize: 20, color: '#2563EB' }} />
           Assign Device to Team
         </DialogTitle>
         <DialogContent sx={{ pt: 1 }}>
@@ -1429,7 +1428,7 @@ export default function DevicesPage() {
             variant="contained"
             onClick={handleSaveAssignTeam}
             disabled={assignTeamSaving}
-            sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#13368A', '&:hover': { bgcolor: '#0D2766' } }}
+            sx={{ textTransform: 'none', fontWeight: 600, bgcolor: '#2563EB', '&:hover': { bgcolor: '#1D4ED8' } }}
           >
             {assignTeamSaving ? 'Saving...' : 'Save Assignment'}
           </Button>

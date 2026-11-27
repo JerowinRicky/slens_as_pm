@@ -10,8 +10,7 @@ import {
   TrendingUp, Refresh, Download, AccessTime, CheckCircle,
   Block, Devices, Group, Apps, Language, HourglassEmpty,
   Search, CalendarToday, Timeline, PieChart as PieChartIcon,
-  FiberManualRecord, PowerSettingsNew, CheckCircleOutline,
-  PauseCircleOutline, Laptop, Circle
+  FiberManualRecord, PowerSettingsNew, Laptop, Circle
 } from '@mui/icons-material';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip,
@@ -212,8 +211,8 @@ export default function ProductivityPage() {
       <Box sx={{ p: 0.5, position: 'relative', minHeight: '80vh' }}>
         <LoadingOverlay message="Analyzing productivity telemetry..." />
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-            <TrendingUp fontSize="small" sx={{ color: '#13368A' }} />
+          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+            <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} />
             Productivity Analytics
           </Typography>
         </Box>
@@ -243,8 +242,8 @@ export default function ProductivityPage() {
       {/* ── Page Header Toolbar ── */}
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-            <TrendingUp fontSize="small" sx={{ color: '#13368A' }} />
+          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+            <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} />
             Productivity Analytics
           </Typography>
           <Chip
@@ -309,11 +308,11 @@ export default function ProductivityPage() {
                       fontSize: '0.68rem',
                       fontWeight: 600,
                       cursor: 'pointer',
-                      bgcolor: active ? '#13368A' : 'rgba(19, 54, 138, 0.05)',
+                      bgcolor: active ? '#2563EB' : '#F1F5F9',
                       color: active ? '#FFFFFF' : '#334155',
-                      border: active ? '1px solid #13368A' : '1px solid rgba(19, 54, 138, 0.08)',
+                      border: active ? '1px solid #2563EB' : '1px solid #E2E8F0',
                       '&:hover': {
-                        bgcolor: active ? '#0a1d4c' : 'rgba(19, 54, 138, 0.1)',
+                        bgcolor: active ? '#1D4ED8' : '#E2E8F0',
                       },
                     }}
                   />
@@ -413,7 +412,7 @@ export default function ProductivityPage() {
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5, textTransform: 'uppercase', fontSize: '0.65rem', letterSpacing: 0.8, fontWeight: 700 }}>
                     Productivity Score
                   </Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 800, color: '#13368A', fontSize: '1.2rem', lineHeight: 1.2 }}>
+                  <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A', fontSize: '1.2rem', lineHeight: 1.2 }}>
                     {prodScore}%
                   </Typography>
                   <LinearProgress
@@ -422,7 +421,7 @@ export default function ProductivityPage() {
                     sx={{
                       height: 4,
                       borderRadius: 2,
-                      bgcolor: 'rgba(19, 54, 138, 0.08)',
+                      bgcolor: '#F1F5F9',
                       '& .MuiLinearProgress-bar': { bgcolor: '#10B981', borderRadius: 2 },
                       mt: 0.75,
                       mb: 0.5,
@@ -457,7 +456,7 @@ export default function ProductivityPage() {
                     {data?.summary?.devices_count ?? 0} endpoints • {data?.summary?.active_users_count ?? 0} users
                   </Typography>
                 </Box>
-                <Avatar sx={{ bgcolor: 'rgba(19, 54, 138, 0.1)', color: '#13368A', width: 34, height: 34, border: '1px solid rgba(19, 54, 138, 0.2)' }}>
+                <Avatar sx={{ bgcolor: '#EFF6FF', color: '#2563EB', width: 34, height: 34, border: '1px solid #DBEAFE' }}>
                   <AccessTime sx={{ fontSize: 18 }} />
                 </Avatar>
               </Box>
@@ -545,8 +544,8 @@ export default function ProductivityPage() {
           <Card sx={{ height: 280, display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Timeline fontSize="small" /> Hourly Workday Timeline
+                <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Timeline fontSize="small" sx={{ color: '#2563EB' }} /> Hourly Workday Timeline
                 </Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
                   Local Working Hours Interval
@@ -561,14 +560,14 @@ export default function ProductivityPage() {
                 <Box sx={{ flex: 1, minHeight: 0 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={timelineData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(19, 54, 138, 0.05)" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis dataKey="displayHour" tick={{ fontSize: 9, fill: '#64748B' }} stroke="#CBD5E1" />
                       <YAxis tick={{ fontSize: 9, fill: '#64748B' }} stroke="#CBD5E1" unit="m" />
                       <RechartsTooltip
                         formatter={(val: any, name: any) => [`${val} mins`, name]}
                         contentStyle={{
-                          borderRadius: 6,
-                          border: '1px solid rgba(19, 54, 138, 0.15)',
+                          borderRadius: 8,
+                          border: '1px solid #E2E8F0',
                           boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
                           fontSize: '0.72rem',
                           padding: '6px 10px',
@@ -591,8 +590,8 @@ export default function ProductivityPage() {
         <Grid size={{ xs: 12, md: 4 }}>
           <Card sx={{ height: 280, display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
-              <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                <PieChartIcon fontSize="small" /> Productivity Distribution
+              <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                <PieChartIcon fontSize="small" sx={{ color: '#2563EB' }} /> Productivity Distribution
               </Typography>
 
               {pieData.length === 0 ? (
@@ -621,8 +620,8 @@ export default function ProductivityPage() {
                         <RechartsTooltip
                           formatter={(val: any) => fmtDuration(Number(val))}
                           contentStyle={{
-                            borderRadius: 6,
-                            border: '1px solid rgba(19, 54, 138, 0.15)',
+                            borderRadius: 8,
+                            border: '1px solid #E2E8F0',
                             fontSize: '0.72rem',
                             padding: '6px 10px',
                           }}
@@ -632,7 +631,7 @@ export default function ProductivityPage() {
                   </Box>
 
                   {/* Donut Legend footer */}
-                  <Box sx={{ display: 'flex', justifyContent: 'space-around', pt: 1, borderTop: '1px solid rgba(19, 54, 138, 0.06)' }}>
+                  <Box sx={{ display: 'flex', justifyContent: 'space-around', pt: 1, borderTop: '1px solid #F1F5F9' }}>
                     {[
                       { label: 'Productive', color: PRODUCTIVITY_COLORS.Productive, sec: data?.summary?.productive_seconds ?? 0 },
                       { label: 'Neutral', color: PRODUCTIVITY_COLORS.Neutral, sec: data?.summary?.neutral_seconds ?? 0 },
@@ -663,8 +662,8 @@ export default function ProductivityPage() {
           <Card sx={{ height: 240, display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Group fontSize="small" /> Team Productivity Comparison
+                <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Group fontSize="small" sx={{ color: '#2563EB' }} /> Team Productivity Comparison
                 </Typography>
                 <Chip
                   label={`${data?.team_productivity?.length ?? 0} Teams`}
@@ -702,8 +701,8 @@ export default function ProductivityPage() {
                         sx={{
                           height: 5,
                           borderRadius: 2.5,
-                          bgcolor: 'rgba(19, 54, 138, 0.08)',
-                          '& .MuiLinearProgress-bar': { bgcolor: '#13368A', borderRadius: 2.5 },
+                          bgcolor: '#F1F5F9',
+                          '& .MuiLinearProgress-bar': { bgcolor: '#2563EB', borderRadius: 2.5 },
                         }}
                       />
                     </Box>
@@ -719,8 +718,8 @@ export default function ProductivityPage() {
           <Card sx={{ height: 240, display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Apps fontSize="small" /> Activity Categories
+                <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Apps fontSize="small" sx={{ color: '#2563EB' }} /> Activity Categories
                 </Typography>
                 <Chip
                   label={`${data?.categories?.length ?? 0} Categories`}
@@ -771,7 +770,7 @@ export default function ProductivityPage() {
                           sx={{
                             height: 4,
                             borderRadius: 2,
-                            bgcolor: 'rgba(19, 54, 138, 0.08)',
+                            bgcolor: '#F1F5F9',
                             '& .MuiLinearProgress-bar': { bgcolor: color, borderRadius: 2 },
                           }}
                         />
@@ -787,15 +786,15 @@ export default function ProductivityPage() {
 
       {/* ── Device Power & Activity Timeline (Today) ── */}
       {data?.device_power_sessions && data.device_power_sessions.length > 0 && (
-        <Card sx={{ mb: 1.5, border: '1px solid rgba(19, 54, 138, 0.08)' }}>
+        <Card sx={{ mb: 1.5, border: '1px solid #E2E8F0' }}>
           <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Avatar sx={{ bgcolor: 'rgba(19, 54, 138, 0.08)', color: '#13368A', width: 28, height: 28 }}>
+                <Avatar sx={{ bgcolor: '#EFF6FF', color: '#2563EB', width: 28, height: 28 }}>
                   <PowerSettingsNew sx={{ fontSize: 16 }} />
                 </Avatar>
                 <Box>
-                  <Typography variant="subtitle2" sx={{ color: '#13368A', fontWeight: 700, fontSize: '0.85rem', lineHeight: 1.2 }}>
+                  <Typography variant="subtitle2" sx={{ color: '#0F172A', fontWeight: 700, fontSize: '0.85rem', lineHeight: 1.2 }}>
                     Endpoint Power & Activity Timeline (Today)
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.66rem' }}>
@@ -826,15 +825,15 @@ export default function ProductivityPage() {
                   key={dev.device_id}
                   sx={{
                     p: 1.5,
-                    borderRadius: 1.5,
-                    bgcolor: 'rgba(19, 54, 138, 0.02)',
-                    border: '1px solid rgba(19, 54, 138, 0.06)'
+                    borderRadius: 2,
+                    bgcolor: '#F8FAFC',
+                    border: '1px solid #E2E8F0'
                   }}
                 >
                   {/* Device Header & Quick Stats */}
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1.25 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Laptop sx={{ fontSize: 18, color: '#13368A' }} />
+                      <Laptop sx={{ fontSize: 18, color: '#2563EB' }} />
                       <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, color: '#0F172A' }}>
                         {dev.hostname || 'Endpoint Device'}
                       </Typography>
@@ -864,11 +863,11 @@ export default function ProductivityPage() {
                         <Typography variant="caption" sx={{ fontSize: '0.62rem', color: '#64748B', display: 'block', textTransform: 'uppercase' }}>
                           First Boot / ON Today
                         </Typography>
-                        <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#13368A' }}>
+                        <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#2563EB' }}>
                           {dev.first_on_time ? new Date(dev.first_on_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'}
                         </Typography>
                       </Box>
-                      <Box sx={{ width: '1px', height: 20, bgcolor: 'rgba(19, 54, 138, 0.1)' }} />
+                      <Box sx={{ width: '1px', height: 20, bgcolor: '#E2E8F0' }} />
                       <Box sx={{ textAlign: 'right' }}>
                         <Typography variant="caption" sx={{ fontSize: '0.62rem', color: '#64748B', display: 'block', textTransform: 'uppercase' }}>
                           Last Heartbeat
@@ -877,7 +876,7 @@ export default function ProductivityPage() {
                           {dev.last_seen_time ? new Date(dev.last_seen_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'}
                         </Typography>
                       </Box>
-                      <Box sx={{ width: '1px', height: 20, bgcolor: 'rgba(19, 54, 138, 0.1)' }} />
+                      <Box sx={{ width: '1px', height: 20, bgcolor: '#E2E8F0' }} />
                       <Box sx={{ textAlign: 'right' }}>
                         <Typography variant="caption" sx={{ fontSize: '0.62rem', color: '#64748B', display: 'block', textTransform: 'uppercase' }}>
                           Total Machine ON
@@ -886,7 +885,7 @@ export default function ProductivityPage() {
                           {fmtDuration(dev.total_on_seconds)}
                         </Typography>
                       </Box>
-                      <Box sx={{ width: '1px', height: 20, bgcolor: 'rgba(19, 54, 138, 0.1)' }} />
+                      <Box sx={{ width: '1px', height: 20, bgcolor: '#E2E8F0' }} />
                       <Box sx={{ textAlign: 'right' }}>
                         <Typography variant="caption" sx={{ fontSize: '0.62rem', color: '#64748B', display: 'block', textTransform: 'uppercase' }}>
                           Total Standby / OFF
@@ -987,7 +986,7 @@ export default function ProductivityPage() {
 
       {/* ── Detailed Telemetry Tables ── */}
       <Card sx={{ mb: 1.5 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1.5, py: 0.5, borderBottom: '1px solid rgba(19, 54, 138, 0.08)', flexWrap: 'wrap', gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1.5, py: 0.5, borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', gap: 1 }}>
           <Tabs
             value={activeTab}
             onChange={(_, val) => setActiveTab(val)}
@@ -1000,9 +999,9 @@ export default function ProductivityPage() {
                 fontSize: '0.72rem',
                 fontWeight: 600,
                 color: '#64748B',
-                '&.Mui-selected': { color: '#13368A' },
+                '&.Mui-selected': { color: '#2563EB' },
               },
-              '& .MuiTabs-indicator': { bgcolor: '#13368A' },
+              '& .MuiTabs-indicator': { bgcolor: '#2563EB' },
             }}
           >
             <Tab icon={<Apps sx={{ fontSize: 16 }} />} iconPosition="start" label={`Applications (${filteredApps.length})`} />
@@ -1129,7 +1128,7 @@ export default function ProductivityPage() {
                         : '#F59E0B';
                     return (
                       <TableRow key={idx} hover>
-                        <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600, color: '#13368A' }}>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600, color: '#2563EB' }}>
                           {site.domain}
                         </TableCell>
                         <TableCell sx={{ py: 0.5, fontSize: '0.7rem', color: '#64748B' }}>
@@ -1205,8 +1204,8 @@ export default function ProductivityPage() {
                           sx={{
                             height: 16,
                             fontSize: '0.58rem',
-                            bgcolor: emp.team_name !== 'Unassigned' ? 'rgba(19,54,138,0.08)' : 'rgba(100,116,139,0.08)',
-                            color: emp.team_name !== 'Unassigned' ? '#13368A' : '#64748B',
+                            bgcolor: emp.team_name !== 'Unassigned' ? '#EFF6FF' : '#F1F5F9',
+                            color: emp.team_name !== 'Unassigned' ? '#2563EB' : '#64748B',
                           }}
                         />
                       </TableCell>
@@ -1221,7 +1220,7 @@ export default function ProductivityPage() {
                       </TableCell>
                       <TableCell sx={{ py: 0.5 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                          <Typography sx={{ fontSize: '0.7rem', fontWeight: 700, color: '#13368A', minWidth: 28 }}>
+                          <Typography sx={{ fontSize: '0.7rem', fontWeight: 700, color: '#0F172A', minWidth: 28 }}>
                             {emp.productivity_score}%
                           </Typography>
                           <LinearProgress
@@ -1231,7 +1230,7 @@ export default function ProductivityPage() {
                               flex: 1,
                               height: 4,
                               borderRadius: 2,
-                              bgcolor: 'rgba(19, 54, 138, 0.08)',
+                              bgcolor: '#F1F5F9',
                               '& .MuiLinearProgress-bar': { bgcolor: '#10B981', borderRadius: 2 },
                             }}
                           />

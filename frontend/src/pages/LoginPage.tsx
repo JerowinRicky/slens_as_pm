@@ -39,7 +39,7 @@ export default function LoginPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 50%, #F0F4F8 100%)',
+        background: '#F8FAFC',
         position: 'relative',
         overflow: 'hidden',
         '&::before': {
@@ -48,7 +48,7 @@ export default function LoginPage() {
           width: 700,
           height: 700,
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(19, 54, 138, 0.08) 0%, transparent 75%)',
+          background: 'radial-gradient(circle, rgba(37, 99, 235, 0.06) 0%, transparent 75%)',
           top: -250,
           left: -250,
         },
@@ -58,7 +58,7 @@ export default function LoginPage() {
           width: 500,
           height: 500,
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(19, 54, 138, 0.04) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, rgba(37, 99, 235, 0.04) 0%, transparent 70%)',
           bottom: -150,
           right: -150,
         },
@@ -68,11 +68,10 @@ export default function LoginPage() {
         sx={{
           width: 380,
           zIndex: 1,
-          backdropFilter: 'blur(20px)',
-          background: 'rgba(255, 255, 255, 0.85)',
-          border: '1px solid rgba(19, 54, 138, 0.1)',
+          background: '#ffffff',
+          border: '1px solid #E2E8F0',
           borderRadius: 3,
-          boxShadow: '0 12px 32px rgba(19, 54, 138, 0.06)',
+          boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.06), 0 4px 10px -6px rgba(15, 23, 42, 0.04)',
         }}
       >
         <CardContent sx={{ p: 4 }}>
@@ -93,7 +92,7 @@ export default function LoginPage() {
                 },
               }}
             />
-            <Typography variant="h5" sx={{ fontWeight: 800, color: '#13368A', mb: 0.25 }}>
+            <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A', mb: 0.25 }}>
               SAMPAT
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ letterSpacing: '0.08em', textTransform: 'uppercase', fontSize: '0.62rem' }}>

@@ -53,11 +53,11 @@ export default function LoadingOverlay({ message = 'Loading...' }: LoadingOverla
         sx={{
           fontWeight: 600,
           letterSpacing: '0.1em',
-          color: '#13368A',
+          color: '#2563EB',
           textTransform: 'uppercase',
           fontSize: '0.7rem',
           opacity: 0.85,
-          fontFamily: '"Poppins", sans-serif !important',
+          fontFamily: '"Inter", sans-serif !important',
           animation: 'fadeInOut 1.5s infinite ease-in-out',
           '@keyframes fadeInOut': {
             '0%, 100%': { opacity: 0.5 },

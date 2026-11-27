@@ -53,11 +53,11 @@ export default function LoadingScreen({ message = 'Loading EMP Console...' }: Lo
         sx={{
           fontWeight: 600,
           letterSpacing: '0.1em',
-          color: '#13368A', // Deep Blue
+          color: '#2563EB',
           textTransform: 'uppercase',
           fontSize: '0.72rem',
           opacity: 0.8,
-          fontFamily: '"Poppins", sans-serif !important',
+          fontFamily: '"Inter", sans-serif !important',
           animation: 'fadeInOut 1.5s infinite ease-in-out',
           '@keyframes fadeInOut': {
             '0%, 100%': { opacity: 0.5 },

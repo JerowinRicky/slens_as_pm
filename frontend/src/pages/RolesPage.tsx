@@ -169,10 +169,9 @@ export default function RolesPage() {
           startIcon={<Add />}
           onClick={openCreate}
           sx={{
-            borderRadius: 2, fontWeight: 700, px: 2.5,
-            background: 'linear-gradient(135deg, #1a3fa8 0%, #2563eb 100%)',
-            boxShadow: '0 4px 14px rgba(37,99,235,0.35)',
-            '&:hover': { boxShadow: '0 6px 20px rgba(37,99,235,0.45)' },
+            borderRadius: 2, fontWeight: 600, px: 2.5,
+            bgcolor: '#2563EB',
+            '&:hover': { bgcolor: '#1D4ED8' },
           }}
         >
           New Role
@@ -192,7 +191,7 @@ export default function RolesPage() {
               </Card>
             ))
           ) : roles.length === 0 && !isCreating ? (
-            <Card sx={{ borderRadius: 2, border: '1px dashed rgba(255,255,255,0.1)' }}>
+            <Card sx={{ borderRadius: 3, border: '1px dashed #CBD5E1' }}>
               <CardContent sx={{ py: 5, textAlign: 'center' }}>
                 <Security sx={{ fontSize: 38, color: 'text.disabled', mb: 1.5 }} />
                 <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.78rem' }}>
@@ -209,30 +208,30 @@ export default function RolesPage() {
                   key={role.id}
                   onClick={() => openRole(role)}
                   sx={{
-                    mb: 1.5, borderRadius: 2, cursor: 'pointer',
+                    mb: 1.5, borderRadius: 3, cursor: 'pointer',
                     border: active
-                      ? '1px solid rgba(37,99,235,0.5)'
-                      : '1px solid rgba(255,255,255,0.05)',
+                      ? '1px solid #2563EB'
+                      : '1px solid #E2E8F0',
                     background: active
-                      ? 'linear-gradient(135deg, rgba(37,99,235,0.12) 0%, rgba(37,99,235,0.06) 100%)'
-                      : 'rgba(255,255,255,0.03)',
+                      ? '#EFF6FF'
+                      : '#ffffff',
                     transition: 'all 0.18s ease',
                     '&:hover': {
-                      border: '1px solid rgba(37,99,235,0.3)',
-                      background: 'rgba(37,99,235,0.06)',
+                      border: '1px solid #93C5FD',
+                      background: active ? '#EFF6FF' : '#F8FAFC',
                       transform: 'translateX(2px)',
                     },
                   }}
                 >
                   <CardContent sx={{ p: 1.75, '&:last-child': { pb: 1.75 } }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: active ? '#60a5fa' : 'text.primary' }}>
+                      <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: active ? '#2563EB' : '#0F172A' }}>
                         {role.name}
                       </Typography>
                       <Badge
                         badgeContent={role.user_count}
                         color="primary"
-                        sx={{ '& .MuiBadge-badge': { fontSize: '0.6rem', minWidth: 16, height: 16, bgcolor: 'rgba(37,99,235,0.7)' } }}
+                        sx={{ '& .MuiBadge-badge': { fontSize: '0.6rem', minWidth: 16, height: 16, bgcolor: '#2563EB' } }}
                       >
                         <People sx={{ fontSize: '1rem', color: 'text.disabled' }} />
                       </Badge>
@@ -248,8 +247,8 @@ export default function RolesPage() {
                         size="small"
                         sx={{
                           height: 18, fontSize: '0.62rem', fontWeight: 600,
-                          bgcolor: permCount > 0 ? 'rgba(16,185,129,0.12)' : 'rgba(255,255,255,0.06)',
-                          color: permCount > 0 ? '#10B981' : 'text.disabled',
+                          bgcolor: permCount > 0 ? '#ECFDF5' : '#F1F5F9',
+                          color: permCount > 0 ? '#059669' : '#64748B',
                         }}
                       />
                     </Box>
@@ -264,25 +263,24 @@ export default function RolesPage() {
         {(isCreating || selectedRole) && (
           <Card
             sx={{
-              flex: 1, borderRadius: 2,
-              border: '1px solid rgba(37,99,235,0.2)',
-              background: 'rgba(255,255,255,0.02)',
-              backdropFilter: 'blur(12px)',
+              flex: 1, borderRadius: 3,
+              border: '1px solid #E2E8F0',
+              background: '#ffffff',
             }}
           >
             <CardContent sx={{ p: 0 }}>
               {/* Editor Header */}
               <Box sx={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                p: 2.5, borderBottom: '1px solid rgba(255,255,255,0.07)',
+                p: 2.5, borderBottom: '1px solid #E2E8F0',
               }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                   <Box sx={{
-                    width: 38, height: 38, borderRadius: 1.5,
-                    background: 'linear-gradient(135deg, rgba(37,99,235,0.3) 0%, rgba(37,99,235,0.15) 100%)',
+                    width: 38, height: 38, borderRadius: 2,
+                    background: '#EFF6FF',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                   }}>
-                    <Security sx={{ fontSize: '1.2rem', color: '#60a5fa' }} />
+                    <Security sx={{ fontSize: '1.2rem', color: '#2563EB' }} />
                   </Box>
                   <Box>
                     <Typography sx={{ fontWeight: 700, fontSize: '0.95rem', lineHeight: 1.2 }}>
@@ -347,15 +345,15 @@ export default function RolesPage() {
                     <Card
                       key={group.label}
                       sx={{
-                        borderRadius: 2,
-                        border: '1px solid rgba(255,255,255,0.07)',
-                        background: 'rgba(255,255,255,0.02)',
+                        borderRadius: 2.5,
+                        border: '1px solid #E2E8F0',
+                        background: '#ffffff',
                       }}
                     >
                       <CardContent sx={{ p: 1.75, '&:last-child': { pb: 1.75 } }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
-                          <Box sx={{ color: '#60a5fa', display: 'flex' }}>{group.icon}</Box>
-                          <Typography sx={{ fontWeight: 700, fontSize: '0.8rem' }}>{group.label}</Typography>
+                          <Box sx={{ color: '#2563EB', display: 'flex' }}>{group.icon}</Box>
+                          <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', color: '#0F172A' }}>{group.label}</Typography>
                         </Box>
                         {group.keys.map(key => {
                           const enabled = draftPerms[key];
@@ -368,11 +366,11 @@ export default function RolesPage() {
                                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                                 py: 0.75, px: 1, mb: 0.5, borderRadius: 1.5, cursor: 'pointer',
                                 transition: 'background 0.15s ease',
-                                background: enabled ? 'rgba(16,185,129,0.08)' : 'transparent',
-                                '&:hover': { background: enabled ? 'rgba(16,185,129,0.14)' : 'rgba(255,255,255,0.04)' },
+                                background: enabled ? '#ECFDF5' : 'transparent',
+                                '&:hover': { background: enabled ? '#D1FAE5' : '#F8FAFC' },
                               }}
                             >
-                              <Typography sx={{ fontSize: '0.75rem', color: enabled ? '#d1fae5' : 'text.secondary', fontWeight: enabled ? 600 : 400, lineHeight: 1.3 }}>
+                              <Typography sx={{ fontSize: '0.75rem', color: enabled ? '#065F46' : 'text.secondary', fontWeight: enabled ? 600 : 400, lineHeight: 1.3 }}>
                                 {desc}
                               </Typography>
                               <Switch
@@ -397,7 +395,7 @@ export default function RolesPage() {
               {/* Footer Save */}
               <Box sx={{
                 p: 2.5, pt: 2,
-                borderTop: '1px solid rgba(255,255,255,0.07)',
+                borderTop: '1px solid #E2E8F0',
                 display: 'flex', justifyContent: 'flex-end', gap: 1.5,
               }}>
                 <Button variant="text" onClick={closePanel} sx={{ color: 'text.secondary', fontWeight: 600 }}>
@@ -409,10 +407,9 @@ export default function RolesPage() {
                   onClick={handleSave}
                   disabled={saving || !draftName.trim()}
                   sx={{
-                    borderRadius: 1.5, fontWeight: 700, px: 3,
-                    background: 'linear-gradient(135deg, #1a3fa8 0%, #2563eb 100%)',
-                    boxShadow: '0 4px 14px rgba(37,99,235,0.3)',
-                    '&:hover': { boxShadow: '0 6px 20px rgba(37,99,235,0.45)' },
+                    borderRadius: 2, fontWeight: 600, px: 3,
+                    bgcolor: '#2563EB',
+                    '&:hover': { bgcolor: '#1D4ED8' },
                   }}
                 >
                   {saving ? 'Saving…' : isCreating ? 'Create Role' : 'Save Changes'}

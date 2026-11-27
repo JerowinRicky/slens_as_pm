@@ -74,8 +74,8 @@ function initials(name: string) {
 // ── Avatar colour keyed by name (deterministic) ────────────────────────────
 
 const AVATAR_PALETTE = [
-  '#13368A', '#7C3AED', '#0891B2', '#065F46',
-  '#9A3412', '#1D4ED8', '#6D28D9', '#047857',
+  '#2563EB', '#7C3AED', '#0891B2', '#059669',
+  '#D97706', '#1D4ED8', '#6D28D9', '#047857',
 ];
 function avatarColor(name: string) {
   let hash = 0;
@@ -104,24 +104,24 @@ function ScreenshotCard({
       onMouseLeave={() => setHovered(false)}
       sx={{
         cursor: 'pointer',
-        borderRadius: 2,
+        borderRadius: 3,
         overflow: 'hidden',
-        border: '1px solid rgba(19,54,138,0.08)',
+        border: '1px solid #E2E8F0',
         transition: 'transform 0.16s, box-shadow 0.16s',
         '&:hover': {
           transform: 'translateY(-3px)',
-          boxShadow: '0 8px 24px rgba(19,54,138,0.14)',
+          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
         },
       }}
     >
       {/* Thumbnail */}
-      <Box sx={{ position: 'relative', bgcolor: 'rgba(0,0,0,0.04)', height: 148, overflow: 'hidden' }}>
+      <Box sx={{ position: 'relative', bgcolor: '#F8FAFC', height: 148, overflow: 'hidden' }}>
         {!loaded && !errored && (
           <Skeleton
             variant="rectangular"
             width="100%"
             height={148}
-            sx={{ bgcolor: 'rgba(19,54,138,0.05)', transform: 'none' }}
+            sx={{ bgcolor: '#F1F5F9', transform: 'none' }}
           />
         )}
         {errored ? (
@@ -163,7 +163,7 @@ function ScreenshotCard({
           sx={{
             position: 'absolute', inset: 0,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            bgcolor: 'rgba(19,54,138,0.35)',
+            bgcolor: 'rgba(37, 99, 235, 0.28)',
             opacity: hovered ? 1 : 0,
             transition: 'opacity 0.16s',
             pointerEvents: 'none',
@@ -176,7 +176,7 @@ function ScreenshotCard({
       {/* Meta */}
       <Box sx={{ px: 1.25, py: 0.875 }}>
         <Typography variant="caption" sx={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 0.5, color: 'text.primary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          <Computer sx={{ fontSize: 11, color: '#13368A', flexShrink: 0 }} />
+          <Computer sx={{ fontSize: 11, color: '#2563EB', flexShrink: 0 }} />
           {item.device_hostname}
         </Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, fontSize: '0.65rem', mt: 0.2 }}>
@@ -199,7 +199,7 @@ function Lightbox({ item, onClose }: { item: ScreenshotItem | null; onClose: () 
     <Dialog open onClose={onClose} maxWidth="lg" fullWidth>
       <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, overflow: 'hidden' }}>
-          <CameraAlt sx={{ color: '#13368A', fontSize: 18, flexShrink: 0 }} />
+          <CameraAlt sx={{ color: '#2563EB', fontSize: 18, flexShrink: 0 }} />
           <Box sx={{ overflow: 'hidden' }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
               {item.device_hostname}
@@ -241,7 +241,7 @@ function Lightbox({ item, onClose }: { item: ScreenshotItem | null; onClose: () 
       <Box sx={{ px: 2.5, py: 1.5, display: 'flex', gap: 3, flexWrap: 'wrap', borderTop: '1px solid rgba(0,0,0,0.08)' }}>
         {[
           { icon: <Person sx={{ fontSize: 13, color: '#8B5CF6' }} />, label: item.user_identity },
-          { icon: <Computer sx={{ fontSize: 13, color: '#13368A' }} />, label: item.device_hostname },
+          { icon: <Computer sx={{ fontSize: 13, color: '#2563EB' }} />, label: item.device_hostname },
           { icon: <AccessTime sx={{ fontSize: 13, color: '#10B981' }} />, label: new Date(item.captured_at).toLocaleString() },
         ].map(({ icon, label }) => (
           <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
@@ -323,7 +323,7 @@ export default function ScreenshotsPage() {
 
       {/* ── Page header ── */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A' }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
           Screenshots
         </Typography>
         <Button
@@ -349,12 +349,12 @@ export default function ScreenshotsPage() {
             key={label}
             sx={{
               px: 2, py: 1.25, minWidth: 130,
-              border: '1px solid rgba(19,54,138,0.1)',
-              bgcolor: 'rgba(255,255,255,0.6)',
+              border: '1px solid #E2E8F0',
+              bgcolor: '#ffffff',
             }}
           >
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>{label}</Typography>
-            <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', lineHeight: 1 }}>{value}</Typography>
+            <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', lineHeight: 1 }}>{value}</Typography>
           </Card>
         ))}
       </Box>
@@ -376,13 +376,13 @@ export default function ScreenshotsPage() {
               flexShrink: 0,
               display: 'flex',
               flexDirection: 'column',
-              border: '1px solid rgba(19,54,138,0.1)',
+              border: '1px solid #E2E8F0',
               overflow: 'hidden',
             }}
           >
             {/* Header */}
-            <Box sx={{ px: 1.5, py: 1.25, borderBottom: '1px solid rgba(19,54,138,0.08)', flexShrink: 0 }}>
-              <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#13368A', fontSize: '0.65rem' }}>
+            <Box sx={{ px: 1.5, py: 1.25, borderBottom: '1px solid #E2E8F0', flexShrink: 0 }}>
+              <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B', fontSize: '0.65rem' }}>
                 Users ({users.length})
               </Typography>
             </Box>
@@ -403,13 +403,13 @@ export default function ScreenshotsPage() {
                       onClick={() => setSelectedUser(username)}
                       sx={{
                         py: 1, px: 1.5,
-                        borderBottom: '1px solid rgba(19,54,138,0.04)',
+                        borderBottom: '1px solid #F1F5F9',
                         '&.Mui-selected': {
-                          bgcolor: 'rgba(19,54,138,0.07)',
-                          borderRight: '3px solid #13368A',
+                          bgcolor: '#EFF6FF',
+                          borderRight: '3px solid #2563EB',
                         },
-                        '&.Mui-selected:hover': { bgcolor: 'rgba(19,54,138,0.1)' },
-                        '&:hover': { bgcolor: 'rgba(19,54,138,0.04)' },
+                        '&.Mui-selected:hover': { bgcolor: '#DBEAFE' },
+                        '&:hover': { bgcolor: '#F8FAFC' },
                       }}
                     >
                       <ListItemAvatar sx={{ minWidth: 36 }}>
@@ -430,7 +430,7 @@ export default function ScreenshotsPage() {
                             variant="caption"
                             sx={{
                               fontWeight: isActive ? 700 : 500,
-                              color: isActive ? '#13368A' : 'text.primary',
+                              color: isActive ? '#2563EB' : 'text.primary',
                               display: 'block',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
@@ -461,7 +461,7 @@ export default function ScreenshotsPage() {
               minWidth: 0,
               display: 'flex',
               flexDirection: 'column',
-              border: '1px solid rgba(19,54,138,0.1)',
+              border: '1px solid #E2E8F0',
               overflow: 'hidden',
             }}
           >
@@ -469,7 +469,7 @@ export default function ScreenshotsPage() {
             <Box
               sx={{
                 px: 2, py: 1.25,
-                borderBottom: '1px solid rgba(19,54,138,0.08)',
+                borderBottom: '1px solid #E2E8F0',
                 display: 'flex', alignItems: 'center', gap: 1.5,
                 flexShrink: 0,
               }}
@@ -482,7 +482,7 @@ export default function ScreenshotsPage() {
                 <Person sx={{ fontSize: 18, color: 'text.disabled' }} />
               )}
               <Box>
-                <Typography variant="caption" sx={{ fontWeight: 700, color: '#13368A', display: 'block', lineHeight: 1.3 }}>
+                <Typography variant="caption" sx={{ fontWeight: 700, color: '#0F172A', display: 'block', lineHeight: 1.3 }}>
                   {displayedUser || 'Select a user'}
                 </Typography>
                 {displayedUser && (
@@ -526,7 +526,7 @@ export default function ScreenshotsPage() {
                       <Skeleton
                         variant="rectangular"
                         height={190}
-                        sx={{ borderRadius: 2, bgcolor: 'rgba(19,54,138,0.05)', transform: 'none' }}
+                        sx={{ borderRadius: 2, bgcolor: '#F1F5F9', transform: 'none' }}
                       />
                     </Grid>
                   ))}

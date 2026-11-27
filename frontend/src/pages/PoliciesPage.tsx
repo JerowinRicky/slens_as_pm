@@ -308,8 +308,8 @@ export default function PoliciesPage() {
   return (
     <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
       {loading && <LoadingOverlay message="Loading monitoring policies..." />}
-      <Typography variant="h6" sx={{ mb: 1.5, fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-        <PolicyIcon fontSize="small" sx={{ color: '#13368A' }} />
+      <Typography variant="h6" sx={{ mb: 1.5, fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+        <PolicyIcon fontSize="small" sx={{ color: '#2563EB' }} />
         Policy & Productivity Management
       </Typography>
 
@@ -339,16 +339,16 @@ export default function PoliciesPage() {
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Box sx={{
-                    width: 26, height: 26, borderRadius: 1, bgcolor: 'rgba(19,54,138,0.1)',
+                    width: 26, height: 26, borderRadius: 1.5, bgcolor: '#EFF6FF',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                   }}>
                     {editingPolicyId ? (
-                      <EditOutlined sx={{ color: '#13368A', fontSize: 16 }} />
+                      <EditOutlined sx={{ color: '#2563EB', fontSize: 16 }} />
                     ) : (
-                      <Add sx={{ color: '#13368A', fontSize: 16 }} />
+                      <Add sx={{ color: '#2563EB', fontSize: 16 }} />
                     )}
                   </Box>
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#13368A' }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A' }}>
                     {editingPolicyId ? 'Edit Monitoring Policy' : 'Create Monitoring Policy'}
                   </Typography>
                 </Box>
@@ -376,9 +376,9 @@ export default function PoliciesPage() {
 
               {/* Subsection: Screenshots */}
               <Box sx={{
-                p: 1.25, mb: 1.5, borderRadius: 1,
-                bgcolor: 'rgba(19, 54, 138, 0.02)',
-                border: '1px solid rgba(19, 54, 138, 0.08)'
+                p: 1.25, mb: 1.5, borderRadius: 2,
+                bgcolor: '#F8FAFC',
+                border: '1px solid #E2E8F0'
               }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                   <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', fontSize: '0.72rem' }}>
@@ -397,7 +397,7 @@ export default function PoliciesPage() {
                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 0.5 }}>
                     <Box>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25, fontSize: '0.65rem' }}>
-                        Periodic Capture: <strong style={{ color: '#13368A' }}>Every {form.screenshot_interval_minutes}m</strong>
+                        Periodic Capture: <strong style={{ color: '#2563EB' }}>Every {form.screenshot_interval_minutes}m</strong>
                       </Typography>
                       <Slider
                         id="policy-screenshot-interval"
@@ -411,7 +411,7 @@ export default function PoliciesPage() {
 
                     <Box>
                       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25, fontSize: '0.65rem' }}>
-                        Image Compression Quality: <strong style={{ color: '#13368A' }}>{form.screenshot_quality}%</strong>
+                        Image Compression Quality: <strong style={{ color: '#2563EB' }}>{form.screenshot_quality}%</strong>
                       </Typography>
                       <Slider
                         min={20} max={100} step={5}
@@ -431,16 +431,16 @@ export default function PoliciesPage() {
 
               {/* Subsection: Idle Threshold */}
               <Box sx={{
-                p: 1.25, mb: 1.5, borderRadius: 1,
-                bgcolor: 'rgba(19, 54, 138, 0.02)',
-                border: '1px solid rgba(19, 54, 138, 0.08)'
+                p: 1.25, mb: 1.5, borderRadius: 2,
+                bgcolor: '#F8FAFC',
+                border: '1px solid #E2E8F0'
               }}>
                 <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', fontSize: '0.72rem', mb: 0.5 }}>
                   Activity Idle Timeout
                 </Typography>
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25, fontSize: '0.65rem' }}>
-                    Idle Trigger: <strong style={{ color: '#13368A' }}>{Math.round(form.idle_threshold_seconds / 60)} minutes without mouse/keyboard input</strong>
+                    Idle Trigger: <strong style={{ color: '#2563EB' }}>{Math.round(form.idle_threshold_seconds / 60)} minutes without mouse/keyboard input</strong>
                   </Typography>
                   <Slider
                     min={60} max={3600} step={60}
@@ -454,9 +454,9 @@ export default function PoliciesPage() {
 
               {/* Subsection: 3-Tier Productivity & Activity Classification */}
               <Box sx={{
-                p: 1.25, mb: 2, borderRadius: 1,
-                bgcolor: 'rgba(19, 54, 138, 0.02)',
-                border: '1px solid rgba(19, 54, 138, 0.08)'
+                p: 1.25, mb: 2, borderRadius: 2,
+                bgcolor: '#F8FAFC',
+                border: '1px solid #E2E8F0'
               }}>
                 <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', fontSize: '0.72rem', mb: 1 }}>
                   Productivity Classification Rules
@@ -469,7 +469,7 @@ export default function PoliciesPage() {
                   sx={{
                     minHeight: 30,
                     mb: 1.5,
-                    borderBottom: '1px solid rgba(19, 54, 138, 0.08)',
+                    borderBottom: '1px solid #E2E8F0',
                     '& .MuiTab-root': {
                       minHeight: 30,
                       py: 0.25,
@@ -501,7 +501,7 @@ export default function PoliciesPage() {
                 </Tabs>
 
                 {/* ── Sub-panel 1: Software Applications ── */}
-                <Box sx={{ mb: 1.5, p: 1, bgcolor: '#ffffff', borderRadius: 1, border: '1px solid rgba(19,54,138,0.07)' }}>
+                <Box sx={{ mb: 1.5, p: 1, bgcolor: '#ffffff', borderRadius: 1.5, border: '1px solid #E2E8F0' }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <Apps sx={{ fontSize: 14, color: currentThemeColor }} />
@@ -594,7 +594,7 @@ export default function PoliciesPage() {
                 </Box>
 
                 {/* ── Sub-panel 2: Websites & Domains ── */}
-                <Box sx={{ p: 1, bgcolor: '#ffffff', borderRadius: 1, border: '1px solid rgba(19,54,138,0.07)' }}>
+                <Box sx={{ p: 1, bgcolor: '#ffffff', borderRadius: 1.5, border: '1px solid #E2E8F0' }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <Language sx={{ fontSize: 14, color: currentThemeColor }} />
@@ -721,14 +721,14 @@ export default function PoliciesPage() {
 
         {/* Existing Policies List */}
         <Grid size={{ xs: 12, md: 6.5 }}>
-          <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700, color: '#13368A' }}>
+          <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 700, color: '#0F172A' }}>
             Existing Enforced Policies ({policies.length})
           </Typography>
 
           {policies.length === 0 ? (
             <Card>
               <CardContent sx={{ textAlign: 'center', py: 6 }}>
-                <PolicyIcon sx={{ fontSize: 36, color: 'rgba(19, 54, 138, 0.15)', mb: 1 }} />
+                <PolicyIcon sx={{ fontSize: 36, color: '#CBD5E1', mb: 1 }} />
                 <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>No policies configured yet.</Typography>
               </CardContent>
             </Card>
@@ -742,11 +742,11 @@ export default function PoliciesPage() {
               const unprodSiteCount = p.unproductive_websites?.length || p.blacklisted_websites?.length || 0;
 
               return (
-                <Card key={p.id} sx={{ mb: 1.5, border: editingPolicyId === p.id ? '1.5px solid #13368A' : undefined }}>
+                <Card key={p.id} sx={{ mb: 1.5, border: editingPolicyId === p.id ? '1.5px solid #2563EB' : undefined }}>
                   <CardContent sx={{ p: 1.5 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                        <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#13368A' }}>{p.name}</Typography>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A' }}>{p.name}</Typography>
                         {editingPolicyId === p.id && (
                           <Chip label="Editing" size="small" color="primary" sx={{ height: 16, fontSize: '0.58rem', fontWeight: 600 }} />
                         )}
@@ -768,9 +768,9 @@ export default function PoliciesPage() {
                             size="small"
                             onClick={() => handleStartEdit(p)}
                             sx={{
-                              color: editingPolicyId === p.id ? '#13368A' : '#64748B',
-                              bgcolor: editingPolicyId === p.id ? 'rgba(19,54,138,0.08)' : 'transparent',
-                              '&:hover': { bgcolor: 'rgba(19,54,138,0.1)', color: '#13368A' },
+                              color: editingPolicyId === p.id ? '#2563EB' : '#64748B',
+                              bgcolor: editingPolicyId === p.id ? '#EFF6FF' : 'transparent',
+                              '&:hover': { bgcolor: '#EFF6FF', color: '#2563EB' },
                               p: 0.5
                             }}
                           >
@@ -882,7 +882,7 @@ export default function PoliciesPage() {
                       </Box>
                     )}
 
-                    <Divider sx={{ borderColor: 'rgba(19, 54, 138, 0.06)', my: 0.75 }} />
+                    <Divider sx={{ borderColor: '#F1F5F9', my: 0.75 }} />
                     <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>⏱ Interval: {p.screenshot_interval_minutes}m</Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>💤 Idle Trigger: {p.idle_threshold_seconds / 60}m</Typography>

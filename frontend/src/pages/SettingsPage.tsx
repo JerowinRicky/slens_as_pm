@@ -104,8 +104,8 @@ export default function SettingsPage() {
     <Box sx={{ p: 2 }}>
       {/* Header */}
       <Box sx={{ mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-          <SettingsIcon sx={{ fontSize: 28 }} />
+        <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <SettingsIcon sx={{ fontSize: 28, color: '#2563EB' }} />
           System Settings
         </Typography>
         <Typography variant="body2" color="text.secondary">
@@ -131,7 +131,7 @@ export default function SettingsPage() {
           <Grid size={{ xs: 12, md: 8 }}>
             <Card>
               <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 0.5 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 0.5 }}>
                   Outbound SMTP Mail Server
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
@@ -254,7 +254,7 @@ export default function SettingsPage() {
           <Grid size={{ xs: 12, md: 4 }}>
             <Card sx={{ height: '100%' }}>
               <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 0.5 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 0.5 }}>
                   Test Outbound Email
                 </Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -290,8 +290,8 @@ export default function SettingsPage() {
 
                 <Divider sx={{ my: 3 }} />
 
-                <Box sx={{ bgcolor: 'rgba(19, 54, 138, 0.04)', p: 1.5, borderRadius: 1.5 }}>
-                  <Typography variant="subtitle2" sx={{ color: '#13368A', fontWeight: 700, mb: 0.5 }}>
+                <Box sx={{ bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', p: 1.5, borderRadius: 2 }}>
+                  <Typography variant="subtitle2" sx={{ color: '#0F172A', fontWeight: 700, mb: 0.5 }}>
                     Quick SMTP Guide:
                   </Typography>
                   <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.5 }}>

@@ -104,7 +104,7 @@ export default function AlertsPage() {
     <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
       {loading && <LoadingOverlay message="Loading security & activity alerts..." />}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A' }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
           Security & Activity Alerts
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
@@ -153,7 +153,7 @@ export default function AlertsPage() {
         </Box>
       </Box>
 
-      <Box sx={{ borderBottom: '1px solid rgba(19, 54, 138, 0.08)', mb: 2 }}>
+      <Box sx={{ borderBottom: '1px solid #E2E8F0', mb: 2 }}>
         <Tabs
           value={tab}
           onChange={(_, newTab) => setTab(newTab)}
@@ -166,8 +166,8 @@ export default function AlertsPage() {
               py: 0.5,
               minHeight: 32,
             },
-            '& .Mui-selected': { color: '#13368A !important' },
-            '& .MuiTabs-indicator': { bgcolor: '#13368A' },
+            '& .Mui-selected': { color: '#2563EB !important' },
+            '& .MuiTabs-indicator': { bgcolor: '#2563EB' },
           }}
         >
           <Tab label="Active Alerts" id="tab-active" />
@@ -199,7 +199,7 @@ export default function AlertsPage() {
                   const sev = SEVERITY_STYLE[a.severity] ?? { color: '#475569', bg: 'rgba(71,85,105,0.06)' };
                   const isResolving = resolvingId === a.id;
                   return (
-                    <TableRow key={a.id} hover sx={{ '&:hover': { bgcolor: 'rgba(19, 54, 138, 0.04)' } }}>
+                    <TableRow key={a.id} hover sx={{ '&:hover': { bgcolor: '#F8FAFC' } }}>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 600, fontSize: '0.75rem' }}>{a.title}</Typography>
                         <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>{a.description}</Typography>
@@ -207,19 +207,19 @@ export default function AlertsPage() {
                           <Chip
                             label={`User: ${a.device_username || 'Unknown'}`}
                             size="small"
-                            sx={{ borderColor: 'rgba(19, 54, 138, 0.15)', color: '#13368A', fontWeight: 600, fontSize: '0.62rem', height: 16 }}
+                            sx={{ borderColor: '#DBEAFE', bgcolor: '#EFF6FF', color: '#2563EB', fontWeight: 600, fontSize: '0.62rem', height: 18 }}
                             variant="outlined"
                           />
                           <Chip
                             label={`Host: ${a.device_hostname || 'Unknown'}`}
                             size="small"
-                            sx={{ borderColor: 'rgba(19, 54, 138, 0.15)', color: 'text.secondary', fontSize: '0.62rem', height: 16 }}
+                            sx={{ borderColor: '#E2E8F0', color: 'text.secondary', fontSize: '0.62rem', height: 18 }}
                             variant="outlined"
                           />
                           <Chip
                             label={`ID: ${a.device_id.slice(0, 8)}…`}
                             size="small"
-                            sx={{ borderColor: 'rgba(19, 54, 138, 0.15)', color: 'text.secondary', fontSize: '0.62rem', height: 16 }}
+                            sx={{ borderColor: '#E2E8F0', color: 'text.secondary', fontSize: '0.62rem', height: 18 }}
                             variant="outlined"
                           />
                         </Box>
@@ -271,4 +271,4 @@ export default function AlertsPage() {
       <Snackbar open={!!snack} autoHideDuration={4000} onClose={() => setSnack('')} message={snack} />
     </Box>
   );
-}
+}

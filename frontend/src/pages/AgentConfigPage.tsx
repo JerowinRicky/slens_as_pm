@@ -232,8 +232,8 @@ export default function AgentConfigPage() {
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Build sx={{ fontSize: 26 }} />
+          <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Build sx={{ fontSize: 26, color: '#2563EB' }} />
             Agent Configuration & Build
           </Typography>
           <Typography variant="body2" color="text.secondary">
@@ -246,10 +246,10 @@ export default function AgentConfigPage() {
             startIcon={<History />}
             onClick={handleOpenHistory}
             sx={{
-              borderColor: 'rgba(19, 54, 138, 0.25)',
-              color: '#13368A',
+              borderColor: '#E2E8F0',
+              color: '#334155',
               fontWeight: 600,
-              '&:hover': { borderColor: '#13368A', bgcolor: 'rgba(19, 54, 138, 0.04)' }
+              '&:hover': { borderColor: '#CBD5E1', bgcolor: '#F8FAFC' }
             }}
           >
             Build History
@@ -262,7 +262,7 @@ export default function AgentConfigPage() {
         <Grid size={{ xs: 12, md: 7 }}>
           <Card sx={{ mb: 3 }}>
             <CardContent sx={{ p: 3 }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 2 }}>
                 1. Target Organization & Enrollment
               </Typography>
 
@@ -286,9 +286,9 @@ export default function AgentConfigPage() {
                 </Grid>
 
                 <Grid size={{ xs: 12 }}>
-                  <Box sx={{ bgcolor: 'rgba(19, 54, 138, 0.04)', border: '1px solid rgba(19, 54, 138, 0.12)', borderRadius: 2, p: 2 }}>
+                  <Box sx={{ bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 2, p: 2 }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                      <Typography variant="caption" sx={{ fontWeight: 700, color: '#13368A', textTransform: 'uppercase' }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700, color: '#0F172A', textTransform: 'uppercase' }}>
                         Active Organization Enrollment Token
                       </Typography>
                       <Tooltip title={tokenCopied ? "Copied!" : "Copy Token"}>
@@ -326,7 +326,7 @@ export default function AgentConfigPage() {
 
               <Divider sx={{ my: 3 }} />
 
-              <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 2 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 2 }}>
                 2. Agent Runtime Parameters
               </Typography>
 
@@ -416,15 +416,15 @@ export default function AgentConfigPage() {
         <Grid size={{ xs: 12, md: 5 }}>
           <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ p: 3, flex: 1 }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, color: '#13368A', mb: 1 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 1 }}>
                 3. Build & Package Agent
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
                 Generate a ready-to-run ZIP installer package bundled with tailored <code>config.json</code>, silent background agent binary, and one-click administrator setup scripts.
               </Typography>
 
-              <Box sx={{ mb: 2.5, p: 2, bgcolor: 'rgba(19, 54, 138, 0.03)', borderRadius: 2, border: '1px solid rgba(19, 54, 138, 0.1)' }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#13368A', mb: 1.5 }}>
+              <Box sx={{ mb: 2.5, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1.5 }}>
                   Compiler & Packaging Options
                 </Typography>
                 <Grid container spacing={1.5}>
@@ -466,8 +466,8 @@ export default function AgentConfigPage() {
               {buildError && <Alert severity="error" sx={{ mb: 2 }}>{buildError}</Alert>}
 
               {building && (
-                <Box sx={{ my: 3, p: 2, bgcolor: 'rgba(19, 54, 138, 0.04)', borderRadius: 2 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 600, color: '#13368A', mb: 1 }}>
+                <Box sx={{ my: 3, p: 2, bgcolor: '#EFF6FF', border: '1px solid #DBEAFE', borderRadius: 2 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600, color: '#2563EB', mb: 1 }}>
                     {buildStep}
                   </Typography>
                   <LinearProgress sx={{ borderRadius: 1 }} />
@@ -568,7 +568,7 @@ export default function AgentConfigPage() {
               )}
 
               {!buildResult && !building && (
-                <Box sx={{ p: 2, border: '1px dashed rgba(19, 54, 138, 0.2)', borderRadius: 2, textAlign: 'center', bgcolor: 'rgba(0,0,0,0.01)' }}>
+                <Box sx={{ p: 2, border: '1px dashed #CBD5E1', borderRadius: 2, textAlign: 'center', bgcolor: '#F8FAFC' }}>
                   <Computer sx={{ fontSize: 40, color: 'text.secondary', opacity: 0.4, mb: 1 }} />
                   <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
                     Click <strong>"Build Agent Package"</strong> to generate the deployable ZIP archive.
@@ -582,8 +582,8 @@ export default function AgentConfigPage() {
 
       {/* Send via Email Dialog */}
       <Dialog open={mailDialogOpen} onClose={() => setMailDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Email />
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Email sx={{ color: '#2563EB' }} />
           Send Agent Setup Invitation
         </DialogTitle>
         <Box component="form" onSubmit={handleSendMail}>
@@ -672,7 +672,7 @@ export default function AgentConfigPage() {
 
       {/* Cargo Build Log Dialog */}
       <Dialog open={showLogDialog} onClose={() => setShowLogDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, color: '#13368A' }}>
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A' }}>
           Cargo Compilation Output
         </DialogTitle>
         <DialogContent dividers>
@@ -680,9 +680,10 @@ export default function AgentConfigPage() {
             component="pre"
             sx={{
               p: 2,
-              bgcolor: '#0d1117',
-              color: '#58a6ff',
-              borderRadius: 1,
+              bgcolor: '#F8FAFC',
+              color: '#0F172A',
+              border: '1px solid #E2E8F0',
+              borderRadius: 2,
               fontFamily: 'monospace',
               fontSize: '0.72rem',
               overflow: 'auto',
@@ -705,7 +706,7 @@ export default function AgentConfigPage() {
         <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <History color="primary" />
-            <Typography variant="h6" component="div" sx={{ fontWeight: 700, color: '#13368A' }}>
+            <Typography variant="h6" component="div" sx={{ fontWeight: 700, color: '#0F172A' }}>
               Agent Build History
             </Typography>
             <Chip label={buildHistory.length} size="small" color="primary" sx={{ ml: 1, fontWeight: 700 }} />
@@ -718,7 +719,7 @@ export default function AgentConfigPage() {
           {loadingHistory ? (
             <Box sx={{ p: 3 }}>
               {[...Array(4)].map((_, i) => (
-                <Skeleton key={i} height={50} sx={{ mb: 1, bgcolor: 'rgba(19,54,138,0.05)' }} />
+                <Skeleton key={i} height={50} sx={{ mb: 1, bgcolor: '#F1F5F9' }} />
               ))}
             </Box>
           ) : buildHistory.length === 0 ? (
@@ -730,7 +731,7 @@ export default function AgentConfigPage() {
             <TableContainer>
               <Table size="small">
                 <TableHead>
-                  <TableRow sx={{ bgcolor: 'rgba(19,54,138,0.03)' }}>
+                  <TableRow sx={{ bgcolor: '#F8FAFC' }}>
                     <TableCell sx={{ fontWeight: 700 }}>Build Date & Time</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Organization</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Package / Size</TableCell>

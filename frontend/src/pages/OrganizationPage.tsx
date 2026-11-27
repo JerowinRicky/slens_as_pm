@@ -179,10 +179,10 @@ export default function OrganizationPage() {
         onChange={(_: SyntheticEvent, v: number) => setTab(v)}
         sx={{
           mb: 2.5, minHeight: 36,
-          borderBottom: '1px solid rgba(255,255,255,0.08)',
+          borderBottom: '1px solid #E2E8F0',
           '& .MuiTab-root': { minHeight: 36, textTransform: 'none', fontWeight: 600, fontSize: '0.78rem', gap: 0.75 },
-          '& .Mui-selected': { color: '#60a5fa !important' },
-          '& .MuiTabs-indicator': { bgcolor: '#60a5fa', height: 2 },
+          '& .Mui-selected': { color: '#2563EB !important' },
+          '& .MuiTabs-indicator': { bgcolor: '#2563EB', height: 2 },
         }}
       >
         {TABS.map(t => <Tab key={t.label} icon={t.icon} iconPosition="start" label={t.label} />)}
@@ -215,7 +215,7 @@ export default function OrganizationPage() {
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                     {organizations.map(o => (
                       <Chip key={o.id} label={o.name}
-                        sx={{ bgcolor: 'rgba(96,165,250,0.1)', color: '#60a5fa', fontWeight: 600, fontSize: '0.72rem' }} />
+                        sx={{ bgcolor: '#EFF6FF', color: '#2563EB', fontWeight: 600, fontSize: '0.72rem' }} />
                     ))}
                   </Box>
                 </CardContent>
@@ -340,7 +340,7 @@ export default function OrganizationPage() {
                             <TableCell sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
                               {customRole ? (
                                 <Chip label={customRole.name} size="small"
-                                  sx={{ bgcolor: 'rgba(255,255,255,0.05)', fontSize: '0.62rem', color: 'text.secondary' }} />
+                                  sx={{ bgcolor: '#F1F5F9', fontSize: '0.62rem', color: 'text.secondary' }} />
                               ) : '—'}
                             </TableCell>
                             <TableCell>

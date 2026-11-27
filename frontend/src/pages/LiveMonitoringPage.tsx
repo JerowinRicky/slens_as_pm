@@ -265,13 +265,13 @@ export default function LiveMonitoringPage() {
             sx={{
               fontWeight: 700,
               letterSpacing: '-0.01em',
-              color: '#13368A',
+              color: '#0F172A',
               display: 'flex',
               alignItems: 'center',
               gap: 1
             }}
           >
-            <Videocam fontSize="small" sx={{ color: '#13368A' }} />
+            <Videocam fontSize="small" sx={{ color: '#2563EB' }} />
             Live Screen Monitoring
           </Typography>
           <Chip
@@ -299,11 +299,12 @@ export default function LiveMonitoringPage() {
             fontSize: '0.72rem',
             fontWeight: 600,
             textTransform: 'none',
-            color: '#13368A',
-            borderColor: 'rgba(19, 54, 138, 0.25)',
+            color: '#334155',
+            bgcolor: '#ffffff',
+            borderColor: '#E2E8F0',
             '&:hover': {
-              borderColor: '#13368A',
-              bgcolor: 'rgba(19, 54, 138, 0.04)'
+              borderColor: '#CBD5E1',
+              bgcolor: '#F8FAFC'
             }
           }}
         >
@@ -315,7 +316,7 @@ export default function LiveMonitoringPage() {
       <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
         {/* Stat 1: Online */}
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid rgba(19, 54, 138, 0.08)', borderRadius: 1.5 }}>
+          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
             <CardContent sx={{ p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                 <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
@@ -337,7 +338,7 @@ export default function LiveMonitoringPage() {
 
         {/* Stat 2: Offline */}
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid rgba(19, 54, 138, 0.08)', borderRadius: 1.5 }}>
+          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
             <CardContent sx={{ p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                 <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
@@ -359,17 +360,17 @@ export default function LiveMonitoringPage() {
 
         {/* Stat 3: Assigned Teams */}
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid rgba(19, 54, 138, 0.08)', borderRadius: 1.5 }}>
+          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
             <CardContent sx={{ p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                 <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                   Active Teams
                 </Typography>
-                <Box sx={{ width: 24, height: 24, borderRadius: 1, bgcolor: 'rgba(19,54,138,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Group sx={{ color: '#13368A', fontSize: 14 }} />
+                <Box sx={{ width: 24, height: 24, borderRadius: 1, bgcolor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Group sx={{ color: '#2563EB', fontSize: 14 }} />
                 </Box>
               </Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#13368A', mb: 0.25 }}>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', mb: 0.25 }}>
                 {teams.length}
               </Typography>
               <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>
@@ -381,7 +382,7 @@ export default function LiveMonitoringPage() {
 
         {/* Stat 4: Stream Engine */}
         <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid rgba(19, 54, 138, 0.08)', borderRadius: 1.5 }}>
+          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
             <CardContent sx={{ p: 1.5 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
                 <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
@@ -403,7 +404,7 @@ export default function LiveMonitoringPage() {
       </Grid>
 
       {/* Filter and Search Toolbar */}
-      <Card sx={{ p: 1.25, mb: 1.5, bgcolor: '#ffffff', border: '1px solid rgba(19, 54, 138, 0.08)', borderRadius: 1.5 }}>
+      <Card sx={{ p: 1.25, mb: 1.5, bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5 }}>
           {/* Left: Search & Filter Pills */}
           <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, flex: 1, minWidth: 280 }}>
@@ -436,9 +437,9 @@ export default function LiveMonitoringPage() {
                   fontSize: '0.68rem',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  bgcolor: statusFilter === 'all' ? '#13368A' : 'rgba(19,54,138,0.05)',
+                  bgcolor: statusFilter === 'all' ? '#2563EB' : '#F1F5F9',
                   color: statusFilter === 'all' ? '#ffffff' : '#475569',
-                  '&:hover': { bgcolor: statusFilter === 'all' ? '#0D2766' : 'rgba(19,54,138,0.1)' }
+                  '&:hover': { bgcolor: statusFilter === 'all' ? '#1D4ED8' : '#E2E8F0' }
                 }}
               />
               <Chip
@@ -504,7 +505,7 @@ export default function LiveMonitoringPage() {
         <Grid container spacing={1.5}>
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={i}>
-              <Card sx={{ p: 1.5, border: '1px solid rgba(19,54,138,0.08)' }}>
+              <Card sx={{ p: 1.5, border: '1px solid #E2E8F0' }}>
                 <Box sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
                   <Skeleton variant="circular" width={32} height={32} />
                   <Box sx={{ flex: 1 }}>
@@ -530,14 +531,14 @@ export default function LiveMonitoringPage() {
                 {/* Team Section Header */}
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Group sx={{ color: '#13368A', fontSize: 18 }} />
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#13368A' }}>
+                    <Group sx={{ color: '#2563EB', fontSize: 18 }} />
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A' }}>
                       {team.name}
                     </Typography>
                     <Chip
                       label={`${teamDevices.length} ${teamDevices.length === 1 ? 'device' : 'devices'}`}
                       size="small"
-                      sx={{ height: 18, fontSize: '0.62rem', bgcolor: 'rgba(19, 54, 138, 0.08)', color: '#13368A', fontWeight: 600 }}
+                      sx={{ height: 18, fontSize: '0.62rem', bgcolor: '#EFF6FF', color: '#2563EB', fontWeight: 600 }}
                     />
                     {team.policy_name && (
                       <Chip
@@ -550,7 +551,7 @@ export default function LiveMonitoringPage() {
                 </Box>
 
                 {teamDevices.length === 0 ? (
-                  <Card sx={{ p: 2, border: '1px dashed rgba(19, 54, 138, 0.15)', textAlign: 'center', bgcolor: 'rgba(19, 54, 138, 0.02)' }}>
+                  <Card sx={{ p: 2, border: '1px dashed #CBD5E1', textAlign: 'center', bgcolor: '#F8FAFC' }}>
                     <Typography variant="caption" sx={{ color: '#94A3B8' }}>
                       No devices currently match the filters in team "{team.name}".
                     </Typography>
@@ -600,9 +601,9 @@ export default function LiveMonitoringPage() {
           )}
 
           {safeDevices.length === 0 && (
-            <Card sx={{ p: 5, textAlign: 'center', border: '1px solid rgba(19, 54, 138, 0.08)' }}>
-              <Videocam sx={{ fontSize: 42, color: 'rgba(19, 54, 138, 0.2)', mb: 1 }} />
-              <Typography variant="subtitle1" sx={{ color: '#13368A', fontWeight: 700 }}>
+            <Card sx={{ p: 5, textAlign: 'center', border: '1px solid #E2E8F0' }}>
+              <Videocam sx={{ fontSize: 42, color: '#CBD5E1', mb: 1 }} />
+              <Typography variant="subtitle1" sx={{ color: '#0F172A', fontWeight: 700 }}>
                 No Enrolled Endpoints Found
               </Typography>
               <Typography variant="caption" sx={{ color: '#94A3B8', display: 'block', mt: 0.5 }}>
@@ -693,10 +694,10 @@ export default function LiveMonitoringPage() {
                           fontSize: '0.64rem',
                           fontWeight: 700,
                           cursor: 'pointer',
-                          bgcolor: streamFps === fpsVal ? '#13368A' : 'transparent',
+                          bgcolor: streamFps === fpsVal ? '#2563EB' : 'transparent',
                           color: streamFps === fpsVal ? '#FFFFFF' : '#94A3B8',
                           border: streamFps === fpsVal ? '1px solid #3B82F6' : 'none',
-                          '&:hover': { bgcolor: streamFps === fpsVal ? '#13368A' : 'rgba(255,255,255,0.1)' }
+                          '&:hover': { bgcolor: streamFps === fpsVal ? '#1D4ED8' : 'rgba(255,255,255,0.1)' }
                         }}
                       />
                     ))}
@@ -814,7 +815,7 @@ export default function LiveMonitoringPage() {
                   size="small"
                   startIcon={<PlayArrow fontSize="small" />}
                   onClick={() => activeDevice && startStream(activeDevice)}
-                  sx={{ height: 28, fontSize: '0.7rem', textTransform: 'none', fontWeight: 600, bgcolor: '#13368A', '&:hover': { bgcolor: '#0D2766' } }}
+                  sx={{ height: 28, fontSize: '0.7rem', textTransform: 'none', fontWeight: 600, bgcolor: '#2563EB', '&:hover': { bgcolor: '#1D4ED8' } }}
                 >
                   Resume Stream
                 </Button>
@@ -843,20 +844,20 @@ function DeviceLiveCard({ device, onWatchLive }: DeviceLiveCardProps) {
   return (
     <Card
       sx={{
-        borderRadius: 1.5,
+        borderRadius: 2.5,
         border: '1px solid',
-        borderColor: online ? 'rgba(19, 54, 138, 0.18)' : 'rgba(19, 54, 138, 0.08)',
+        borderColor: online ? '#CBD5E1' : '#E2E8F0',
         bgcolor: '#FFFFFF',
         p: 1.5,
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
         height: '100%',
-        boxShadow: online ? '0 2px 8px rgba(19, 54, 138, 0.05)' : 'none',
+        boxShadow: online ? '0 1px 3px rgba(15, 23, 42, 0.05)' : 'none',
         transition: 'all 0.2s ease',
         '&:hover': {
-          borderColor: '#13368A',
-          boxShadow: '0 4px 14px rgba(19, 54, 138, 0.1)'
+          borderColor: '#2563EB',
+          boxShadow: '0 4px 14px rgba(37, 99, 235, 0.1)'
         }
       }}
     >
@@ -910,9 +911,9 @@ function DeviceLiveCard({ device, onWatchLive }: DeviceLiveCardProps) {
             gap: 0.6,
             mb: 1.5,
             p: 1,
-            bgcolor: 'rgba(19, 54, 138, 0.02)',
-            border: '1px solid rgba(19, 54, 138, 0.06)',
-            borderRadius: 1
+            bgcolor: '#F8FAFC',
+            border: '1px solid #E2E8F0',
+            borderRadius: 1.5
           }}
         >
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -953,17 +954,17 @@ function DeviceLiveCard({ device, onWatchLive }: DeviceLiveCardProps) {
         onClick={onWatchLive}
         disabled={!online && device.status !== 'Approved'}
         sx={{
-          bgcolor: '#13368A',
+          bgcolor: '#2563EB',
           color: '#FFFFFF',
           textTransform: 'none',
           fontWeight: 700,
-          borderRadius: 1,
+          borderRadius: 1.5,
           height: 30,
           fontSize: '0.72rem',
           boxShadow: 'none',
           '&:hover': {
-            bgcolor: '#0D2766',
-            boxShadow: '0 2px 6px rgba(19, 54, 138, 0.2)'
+            bgcolor: '#1D4ED8',
+            boxShadow: '0 2px 6px rgba(37, 99, 235, 0.2)'
           },
           '&.Mui-disabled': {
             bgcolor: 'rgba(100, 116, 139, 0.1)',

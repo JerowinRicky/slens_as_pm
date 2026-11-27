@@ -240,12 +240,12 @@ export default function DeviceDetailsPage() {
       {/* Header toolbar */}
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 2, mb: 3.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-          <IconButton component={Link} to="/devices" size="small" sx={{ border: '1px solid rgba(19,54,138,0.15)' }}>
+          <IconButton component={Link} to="/devices" size="small" sx={{ border: '1px solid #E2E8F0', bgcolor: '#ffffff' }}>
             <ArrowBack fontSize="small" />
           </IconButton>
           <Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="h5" sx={{ fontWeight: 800, color: '#13368A' }}>
+              <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A' }}>
                 {device.hostname}
               </Typography>
               <Chip
@@ -388,7 +388,7 @@ export default function DeviceDetailsPage() {
                       variant="determinate"
                       value={value || 0}
                       color={(value || 0) > 85 ? 'error' : 'primary'}
-                      sx={{ height: 5, borderRadius: 2.5, bgcolor: 'rgba(19,54,138,0.05)' }}
+                      sx={{ height: 5, borderRadius: 2.5, bgcolor: '#F1F5F9' }}
                     />
                   </Grid>
                 ))}
@@ -399,7 +399,7 @@ export default function DeviceDetailsPage() {
       </Grid>
 
       {/* Tabs Layout */}
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', borderBottom: '1px solid rgba(19, 54, 138, 0.08)', mb: 2.5, gap: 1.5 }}>
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', borderBottom: '1px solid #E2E8F0', mb: 2.5, gap: 1.5 }}>
         <Tabs
           value={activeTab}
           onChange={(_, tab) => setActiveTab(tab)}
@@ -412,8 +412,8 @@ export default function DeviceDetailsPage() {
               py: 0.5,
               minHeight: 36,
             },
-            '& .Mui-selected': { color: '#13368A !important' },
-            '& .MuiTabs-indicator': { bgcolor: '#13368A' },
+            '& .Mui-selected': { color: '#2563EB !important' },
+            '& .MuiTabs-indicator': { bgcolor: '#2563EB' },
           }}
         >
           <Tab icon={<Assessment sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label="Applications Used" />
@@ -487,7 +487,7 @@ export default function DeviceDetailsPage() {
                   size="small"
                   variant="contained"
                   onClick={() => fetchDeviceData(true, endDate ? { startDate, endDate } : { startDate, endDate: '' })}
-                  sx={{ height: 35, px: 2, bgcolor: '#13368A' }}
+                  sx={{ height: 35, px: 2, bgcolor: '#2563EB' }}
                 >
                   Apply
                 </Button>
@@ -721,17 +721,17 @@ export default function DeviceDetailsPage() {
                 {screenshots.map((shot) => (
                   <Grid key={shot.id} size={{ xs: 12, sm: 6, md: 3, lg: 2 }}>
                     <Card sx={{
-                      position: 'relative', border: '1px solid rgba(19,54,138,0.06)', overflow: 'hidden', cursor: 'pointer',
+                      position: 'relative', border: '1px solid #E2E8F0', overflow: 'hidden', cursor: 'pointer',
                       '&:hover .zoom-overlay': { opacity: 1 }
                     }} onClick={() => setLightbox(shot)}>
-                      <Box sx={{ position: 'relative', pt: '56.25%', bgcolor: '#000' }}>
+                      <Box sx={{ position: 'relative', pt: '56.25%', bgcolor: '#F8FAFC' }}>
                         <Box component="img" src={shot.url} sx={{
                           position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover',
                           filter: shot.blur_level > 0 ? `blur(${shot.blur_level}px)` : undefined
                         }} />
                         <Box className="zoom-overlay" sx={{
                           position: 'absolute', top: 0, left: 0, width: '100%', height: '100%',
-                          bgcolor: 'rgba(19,54,138,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          bgcolor: 'rgba(37, 99, 235, 0.28)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                           opacity: 0, transition: 'opacity 0.2s ease'
                         }}>
                           <ZoomIn sx={{ color: '#fff', fontSize: 32 }} />
@@ -891,7 +891,7 @@ export default function DeviceDetailsPage() {
           <Box sx={{ px: 2.5, py: 1.5, display: 'flex', gap: 3, flexWrap: 'wrap', borderTop: '1px solid rgba(0,0,0,0.08)' }}>
             {[
               { icon: <Person sx={{ fontSize: 13, color: '#8B5CF6' }} />, label: lightbox.user_identity },
-              { icon: <Computer sx={{ fontSize: 13, color: '#13368A' }} />, label: lightbox.device_hostname },
+              { icon: <Computer sx={{ fontSize: 13, color: '#2563EB' }} />, label: lightbox.device_hostname },
               { icon: <AccessTime sx={{ fontSize: 13, color: '#10B981' }} />, label: new Date(lightbox.captured_at).toLocaleString() }
             ].map(({ icon, label }) => (
               <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>

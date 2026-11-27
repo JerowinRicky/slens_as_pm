@@ -36,7 +36,7 @@ export function ListRowsSkeleton({ count = 5 }: { count?: number }) {
           key={i}
           sx={{
             display: 'flex', alignItems: 'center', gap: 1.5, py: 1,
-            borderBottom: '1px solid rgba(19, 54, 138, 0.06)',
+            borderBottom: '1px solid #F1F5F9',
             '&:last-child': { borderBottom: 'none' },
           }}
         >

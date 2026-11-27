@@ -25,7 +25,7 @@ const STATUS_STYLE: Record<string, { color: string; bg: string }> = {
   Completed:  { color: '#10B981', bg: 'rgba(16,185,129,0.08)' },
   Processing: { color: '#F59E0B', bg: 'rgba(245,158,11,0.08)' },
   Failed:     { color: '#EF4444', bg: 'rgba(239,68,68,0.08)' },
-  Pending:    { color: '#13368A', bg: 'rgba(19,54,138,0.08)' },
+  Pending:    { color: '#2563EB', bg: '#EFF6FF' },
 };
 
 export default function ReportsPage() {
@@ -111,7 +111,7 @@ export default function ReportsPage() {
   return (
     <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
       {loading && <LoadingOverlay message="Fetching analytics & report history..." />}
-      <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A' }}>
+      <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
         Export Reports & Analytics
       </Typography>
 
@@ -122,12 +122,12 @@ export default function ReportsPage() {
             <CardContent sx={{ p: 2 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
                 <Box sx={{
-                  width: 28, height: 28, borderRadius: 1, bgcolor: 'rgba(19,54,138,0.1)',
+                  width: 28, height: 28, borderRadius: 1.5, bgcolor: '#EFF6FF',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
-                  <Assessment sx={{ color: '#13368A', fontSize: 16 }} />
+                  <Assessment sx={{ color: '#2563EB', fontSize: 16 }} />
                 </Box>
-                <Typography variant="subtitle1" sx={{ fontWeight: 600, color: '#13368A' }}>Request Export</Typography>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600, color: '#0F172A' }}>Request Export</Typography>
               </Box>
 
               <FormControl fullWidth sx={{ mb: 2 }} size="small">
@@ -185,7 +185,7 @@ export default function ReportsPage() {
           <Card>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2, pb: 1.5 }}>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: '#13368A' }}>Export History</Typography>
+                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: '#0F172A' }}>Export History</Typography>
                 <Button
                   startIcon={refreshing ? <CircularProgress size={14} color="inherit" /> : <Refresh />}
                   onClick={() => fetchReports(true)}
@@ -221,7 +221,7 @@ export default function ReportsPage() {
                       reports.map((r) => {
                         const st = STATUS_STYLE[r.status] ?? { color: '#475569', bg: 'rgba(71,85,105,0.06)' };
                         return (
-                          <TableRow key={r.id} hover sx={{ '&:hover': { bgcolor: 'rgba(19, 54, 138, 0.04)' } }}>
+                          <TableRow key={r.id} hover sx={{ '&:hover': { bgcolor: '#F8FAFC' } }}>
                             <TableCell>
                               <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
                                 {new Date(r.created_at).toLocaleString()}
@@ -235,7 +235,7 @@ export default function ReportsPage() {
                             </TableCell>
                             <TableCell>
                               <Chip label={r.format} size="small" variant="outlined"
-                                sx={{ borderColor: 'rgba(19, 54, 138, 0.15)', color: 'text.secondary', fontSize: '0.65rem', height: 18 }} />
+                                sx={{ borderColor: '#E2E8F0', color: 'text.secondary', fontSize: '0.65rem', height: 18 }} />
                             </TableCell>
                             <TableCell>
                               <Chip
@@ -276,4 +276,4 @@ export default function ReportsPage() {
       <Snackbar open={!!snack} autoHideDuration={4000} onClose={() => setSnack('')} message={snack} />
     </Box>
   );
-}
+}

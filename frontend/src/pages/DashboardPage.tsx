@@ -49,7 +49,7 @@ function StatCard({
             <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5, textTransform: 'uppercase', fontSize: '0.65rem', letterSpacing: 1, fontWeight: 700 }}>
               {title}
             </Typography>
-            <Typography variant="h5" sx={{ fontWeight: 800, color: '#13368A' }}>{value}</Typography>
+            <Typography variant="h5" sx={{ fontWeight: 800, color: '#0F172A' }}>{value}</Typography>
             {subtitle && (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>{subtitle}</Typography>
             )}
@@ -331,8 +331,8 @@ export default function DashboardPage() {
       <Card sx={{ height: 320, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <TrendingUp fontSize="small" /> Productivity Split
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+              <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} /> Productivity Split
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
               <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'donut')} color={w.chartType === 'donut' ? 'primary' : 'default'}>
@@ -379,7 +379,7 @@ export default function DashboardPage() {
               {w.chartType === 'bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={pieData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(19, 54, 138, 0.05)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis dataKey="name" tick={{ fontSize: 9 }} />
                     <YAxis tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
                     <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`, '']} />
@@ -418,8 +418,8 @@ export default function DashboardPage() {
       <Card sx={{ height: 320, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Devices fontSize="small" /> Top Applications ({hours}h)
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Devices fontSize="small" sx={{ color: '#2563EB' }} /> Top Applications ({hours}h)
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
               <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
@@ -443,7 +443,7 @@ export default function DashboardPage() {
               {w.chartType === 'horizontal_bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topApps.slice(0, 8)} layout="vertical" margin={{ left: -10, right: 10, top: 5, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(19, 54, 138, 0.05)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis type="number" tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
                     <YAxis type="category" dataKey="app_name" width={90} tick={{ fontSize: 9 }} />
                     <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
@@ -458,7 +458,7 @@ export default function DashboardPage() {
               {w.chartType === 'vertical_bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topApps.slice(0, 8)} margin={{ bottom: 25, left: -20, top: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(19, 54, 138, 0.05)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis dataKey="app_name" angle={-25} textAnchor="end" interval={0} tick={{ fontSize: 8 }} />
                     <YAxis tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
                     <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
@@ -527,8 +527,8 @@ export default function DashboardPage() {
       <Card sx={{ height: 320, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <List fontSize="small" /> Top Websites ({hours}h)
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+              <List fontSize="small" sx={{ color: '#2563EB' }} /> Top Websites ({hours}h)
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
               <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
@@ -552,7 +552,7 @@ export default function DashboardPage() {
               {w.chartType === 'horizontal_bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topSites.slice(0, 8)} layout="vertical" margin={{ left: -10, right: 10, top: 5, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(19, 54, 138, 0.05)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis type="number" tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
                     <YAxis type="category" dataKey="domain" width={90} tick={{ fontSize: 9 }} />
                     <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
@@ -567,7 +567,7 @@ export default function DashboardPage() {
               {w.chartType === 'vertical_bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topSites.slice(0, 8)} margin={{ bottom: 25, left: -20, top: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(19, 54, 138, 0.05)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis dataKey="domain" angle={-25} textAnchor="end" interval={0} tick={{ fontSize: 8 }} />
                     <YAxis tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
                     <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
@@ -628,8 +628,8 @@ export default function DashboardPage() {
       <Card sx={{ minHeight: 380, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Devices fontSize="small" /> Endpoint Status Tracker
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Devices fontSize="small" sx={{ color: '#2563EB' }} /> Endpoint Status Tracker
             </Typography>
 
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
@@ -681,7 +681,7 @@ export default function DashboardPage() {
               <IconButton
                 size="small"
                 onClick={() => setEndpointSortOrder(prev => prev === 'asc' ? 'desc' : 'asc')}
-                sx={{ border: '1px solid rgba(19, 54, 138, 0.12)', borderRadius: 1, p: 0.5 }}
+                sx={{ border: '1px solid #E2E8F0', borderRadius: 1.5, p: 0.5 }}
               >
                 <Sort fontSize="small" sx={{ transform: endpointSortOrder === 'desc' ? 'scaleY(-1)' : 'none' }} />
               </IconButton>
@@ -705,7 +705,7 @@ export default function DashboardPage() {
             <Grid container spacing={1.5} sx={{ maxHeight: 300, overflowY: 'auto', p: 0.5 }}>
               {filteredAndSortedEndpoints.map(d => (
                 <Grid key={d.id} size={{ xs: 12, sm: 6 }}>
-                  <Card sx={{ p: 1, bgcolor: 'rgba(19, 54, 138, 0.01)', border: '1px solid rgba(19, 54, 138, 0.05)', transition: 'none' }}>
+                  <Card sx={{ p: 1, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', transition: 'none' }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                         <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: d.isOnline ? '#10B981' : '#EF4444' }} />
@@ -824,8 +824,8 @@ export default function DashboardPage() {
       <Card sx={{ minHeight: 380, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyItems: 'space-between', justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <TrendingUp fontSize="small" /> Alerts Notification Center
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+              <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} /> Alerts Notification Center
             </Typography>
 
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
@@ -879,7 +879,7 @@ export default function DashboardPage() {
                   key={a.id}
                   sx={{
                     display: 'flex', alignItems: 'flex-start', gap: 1.5, p: 1,
-                    borderBottom: '1px solid rgba(19, 54, 138, 0.06)',
+                    borderBottom: '1px solid #F1F5F9',
                     bgcolor: a.resolved ? 'rgba(16, 185, 129, 0.01)' : 'transparent',
                     '&:last-child': { borderBottom: 'none' },
                   }}
@@ -1017,7 +1017,7 @@ export default function DashboardPage() {
           <Grid container spacing={1.5}>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <StatCard title="Total Devices" value={summary?.total_devices ?? 0}
-                icon={<Devices fontSize="small" />} color="#13368A" />
+                icon={<Devices fontSize="small" />} color="#2563EB" />
             </Grid>
             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
               <StatCard title="Online Now" value={summary?.online_devices ?? 0}
@@ -1053,7 +1053,7 @@ export default function DashboardPage() {
     return (
       <Box sx={{ p: 0.5, position: 'relative', minHeight: '80vh' }}>
         <LoadingOverlay message="Aggregating telemetry..." />
-        <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A' }}>
+        <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
           Live Dashboard
         </Typography>
 
@@ -1100,7 +1100,7 @@ export default function DashboardPage() {
     <Box sx={{ p: 0.5 }}>
       {/* ── Header Toolbar ── */}
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 2, mb: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#13368A' }}>
+        <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
           Live Dashboard
         </Typography>
 
@@ -1176,7 +1176,7 @@ export default function DashboardPage() {
                 variant="contained"
                 size="small"
                 onClick={handleDateRangeApply}
-                sx={{ height: 38, px: 2, bgcolor: '#13368A' }}
+                sx={{ height: 38, px: 2, bgcolor: '#2563EB' }}
               >
                 Apply
               </Button>
@@ -1219,8 +1219,8 @@ export default function DashboardPage() {
             mb: 2,
             height: 3,
             borderRadius: 1,
-            bgcolor: 'rgba(19, 54, 138, 0.08)',
-            '& .MuiLinearProgress-bar': { bgcolor: '#13368A' }
+            bgcolor: '#EFF6FF',
+            '& .MuiLinearProgress-bar': { bgcolor: '#2563EB' }
           }}
         />
       ) : (
@@ -1239,7 +1239,7 @@ export default function DashboardPage() {
 
         {widgets.filter(w => w.visible).length === 0 && (
           <Grid size={{ xs: 12 }}>
-            <Card sx={{ p: 4, textAlign: 'center', borderStyle: 'dashed', borderColor: 'rgba(19, 54, 138, 0.2)' }}>
+            <Card sx={{ p: 4, textAlign: 'center', borderStyle: 'dashed', borderColor: '#CBD5E1' }}>
               <Typography color="text.secondary" variant="body2">
                 All dashboard widgets are currently hidden. Click "Customize" above to configure your dashboard.
               </Typography>
@@ -1250,8 +1250,8 @@ export default function DashboardPage() {
 
       {/* ── Customizer Dialog ── */}
       <Dialog open={customizerOpen} onClose={() => setCustomizerOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ fontWeight: 700, color: '#13368A', display: 'flex', alignItems: 'center', gap: 1 }}>
-          <DashboardCustomize /> Configure Dashboard Layout
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <DashboardCustomize sx={{ color: '#2563EB' }} /> Configure Dashboard Layout
         </DialogTitle>
         <DialogContent dividers>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
@@ -1260,7 +1260,7 @@ export default function DashboardPage() {
 
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
             {widgetsState.map((w, index) => (
-              <Card key={w.id} sx={{ p: 1.25, border: '1px solid rgba(19, 54, 138, 0.08)', boxShadow: 'none', '&:hover': { boxShadow: 'none' } }}>
+              <Card key={w.id} sx={{ p: 1.25, border: '1px solid #E2E8F0', boxShadow: 'none', '&:hover': { boxShadow: 'none' } }}>
                 <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between', gap: 1.5 }}>
 
                   {/* Left: Reorder and Title */}
