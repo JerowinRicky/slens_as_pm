@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, desc, and_
+from sqlalchemy import select, func, desc, and_, case
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from uuid import UUID
@@ -13,7 +13,7 @@ from app.schemas.device import (
     DeviceInventoryPayload, DevicePolicyAssign, DeviceAssignTeam
 )
 from app.schemas.log import AlertResponse
-from app.models.log import ApplicationLog, BrowserLog, Alert
+from app.models.log import ApplicationLog, BrowserLog, Alert, InputActivityLog
 from app.models.device import Device
 from app.api.dependencies import get_current_active_user, RoleChecker, PermissionChecker, AdminOrAboveChecker, get_current_device
 from app.models.user import User
@@ -44,11 +44,21 @@ class AgentTokenResponse(BaseModel):
 
 @router.post("/register", response_model=DeviceResponse)
 async def register_device(
+    request: Request,
     payload: DeviceRegister,
     db: AsyncSession = Depends(get_db)
 ):
     device_service = DeviceService(db)
     device = await device_service.register_device(payload)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=None,
+        action="DEVICE_REGISTERED",
+        entity_affected="Device",
+        details={"device_id": str(device.id), "hostname": device.hostname, "os_family": device.os_family},
+        ip_address=ip_addr,
+    )
     return device
 
 @router.post("/token", response_model=AgentTokenResponse)
@@ -143,6 +153,7 @@ async def block_device(
 
 @router.put("/{device_id}/user-name", response_model=DeviceResponse)
 async def update_device_user_name(
+    request: Request,
     device_id: UUID,
     payload: DeviceUpdateUserName,
     current_user: User = Depends(get_current_active_user),
@@ -154,6 +165,15 @@ async def update_device_user_name(
         raise HTTPException(status_code=404, detail="Device not found")
     device.custom_user_name = payload.custom_user_name
     device.updated_at = datetime.now(timezone.utc)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="DEVICE_RENAMED",
+        entity_affected="Device",
+        details={"device_id": str(device_id), "hostname": device.hostname, "custom_user_name": payload.custom_user_name},
+        ip_address=ip_addr,
+    )
     await db.commit()
     return await device_service.device_repo.get_with_status(device.id)
 
@@ -433,3 +453,112 @@ async def get_device_alerts(
         .limit(limit)
     )
     return rows.scalars().all()
+
+
+@router.get("/{device_id}/input-activity")
+async def get_device_input_activity(
+    device_id: UUID,
+    hours: int = 24,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    limit: int = 50,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    if start_date and end_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.fromisoformat(end_date).replace(tzinfo=timezone.utc) + timedelta(days=1)
+    elif start_date:
+        since = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        until = datetime.now(timezone.utc)
+    else:
+        since = datetime.now(timezone.utc) - timedelta(hours=hours)
+        until = datetime.now(timezone.utc)
+
+    date_filter = and_(
+        InputActivityLog.device_id == device_id,
+        InputActivityLog.start_time >= since,
+        InputActivityLog.start_time <= until,
+    )
+
+    summary_row = (await db.execute(
+        select(
+            func.coalesce(func.sum(InputActivityLog.keystroke_count), 0).label("total_keystrokes"),
+            func.coalesce(func.sum(InputActivityLog.active_typing_seconds), 0).label("active_typing_seconds"),
+            func.coalesce(func.sum(InputActivityLog.mouse_distance_px), 0).label("total_mouse_distance_px"),
+            func.coalesce(func.sum(InputActivityLog.mouse_active_seconds), 0).label("mouse_active_seconds"),
+            func.coalesce(func.sum(InputActivityLog.mouse_clicks), 0).label("total_mouse_clicks"),
+            func.coalesce(func.sum(case((InputActivityLog.jiggler_suspected == True, 1), else_=0)), 0).label("jiggler_events"),
+        ).where(date_filter)
+    )).one()
+
+    app_rows = await db.execute(
+        select(
+            InputActivityLog.app_name,
+            func.coalesce(func.sum(InputActivityLog.duration_seconds), 0).label("duration_seconds"),
+            func.coalesce(func.sum(InputActivityLog.keystroke_count), 0).label("keystroke_count"),
+            func.coalesce(func.sum(InputActivityLog.active_typing_seconds), 0).label("active_typing_seconds"),
+            func.coalesce(func.sum(InputActivityLog.mouse_distance_px), 0).label("mouse_distance_px"),
+            func.coalesce(func.sum(InputActivityLog.mouse_active_seconds), 0).label("mouse_active_seconds"),
+            func.coalesce(func.sum(InputActivityLog.mouse_clicks), 0).label("mouse_clicks"),
+            func.coalesce(func.sum(case((InputActivityLog.jiggler_suspected == True, 1), else_=0)), 0).label("jiggler_events"),
+        )
+        .where(date_filter)
+        .group_by(InputActivityLog.app_name)
+        .order_by(desc("keystroke_count"), desc("mouse_distance_px"))
+        .limit(20)
+    )
+
+    recent_rows = await db.execute(
+        select(InputActivityLog)
+        .where(date_filter)
+        .order_by(desc(InputActivityLog.start_time))
+        .limit(limit)
+    )
+
+    return {
+        "summary": {
+            "total_keystrokes": int(summary_row.total_keystrokes or 0),
+            "active_typing_seconds": int(summary_row.active_typing_seconds or 0),
+            "total_mouse_distance_px": int(summary_row.total_mouse_distance_px or 0),
+            "mouse_active_seconds": int(summary_row.mouse_active_seconds or 0),
+            "total_mouse_clicks": int(summary_row.total_mouse_clicks or 0),
+            "jiggler_events": int(summary_row.jiggler_events or 0),
+        },
+        "by_app": [
+            {
+                "app_name": r.app_name,
+                "duration_seconds": int(r.duration_seconds or 0),
+                "keystroke_count": int(r.keystroke_count or 0),
+                "active_typing_seconds": int(r.active_typing_seconds or 0),
+                "mouse_distance_px": int(r.mouse_distance_px or 0),
+                "mouse_active_seconds": int(r.mouse_active_seconds or 0),
+                "mouse_clicks": int(r.mouse_clicks or 0),
+                "jiggler_events": int(r.jiggler_events or 0),
+            }
+            for r in app_rows
+        ],
+        "recent": [
+            {
+                "id": r.id,
+                "user_identity": r.user_identity,
+                "app_name": r.app_name,
+                "window_title": r.window_title,
+                "start_time": r.start_time.isoformat(),
+                "end_time": r.end_time.isoformat(),
+                "duration_seconds": r.duration_seconds,
+                "keystroke_count": r.keystroke_count,
+                "active_typing_seconds": r.active_typing_seconds,
+                "mouse_distance_px": r.mouse_distance_px,
+                "mouse_active_seconds": r.mouse_active_seconds,
+                "mouse_clicks": r.mouse_clicks,
+                "jiggler_suspected": r.jiggler_suspected,
+            }
+            for r in recent_rows.scalars().all()
+        ],
+    }

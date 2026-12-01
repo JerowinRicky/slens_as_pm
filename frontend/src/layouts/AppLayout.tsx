@@ -8,7 +8,7 @@ import {
 import {
   Dashboard, TrendingUp, Devices, Policy, Assessment,
   Logout, ChevronLeft, ChevronRight,
-  Warning, CorporateFare, Security, CameraAlt,
+  Warning, CorporateFare, CameraAlt,
   Build, Settings as SettingsIcon, Videocam,
 } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
@@ -36,12 +36,6 @@ const NAV_ITEMS: NavItem[] = [
   },
   { label: 'Reports', icon: <Assessment fontSize="small" />, path: '/reports' },
   { label: 'Alerts', icon: <Warning fontSize="small" />, path: '/alerts' },
-  {
-    label: 'Roles',
-    icon: <Security fontSize="small" />,
-    path: '/roles',
-    roles: ['SuperAdmin', 'Admin'],
-  },
   {
     label: 'Screenshots',
     icon: <CameraAlt fontSize="small" />,

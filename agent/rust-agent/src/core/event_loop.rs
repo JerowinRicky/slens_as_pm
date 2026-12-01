@@ -1,6 +1,6 @@
 use chrono::Utc;
 use std::time::Duration;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use serde_json::json;
 use log::{info, error};
@@ -10,6 +10,25 @@ use crate::network::client::ApiClient;
 use crate::core::window::{get_active_window, ActiveWindowInfo};
 use crate::core::idle::get_idle_time_seconds;
 use crate::core::screenshot::capture_screen;
+use crate::core::input_monitor::{
+    get_cursor_pos, start_input_hooks, take_keystrokes, take_mouse_clicks, JigglerDetector,
+};
+
+fn app_matches_filter(process_name: &str, filter_apps: &[String]) -> bool {
+    if filter_apps.is_empty() {
+        return true;
+    }
+    let proc_lower = process_name.trim().to_ascii_lowercase();
+    let proc_stem = proc_lower.strip_suffix(".exe").unwrap_or(&proc_lower);
+    filter_apps.iter().any(|item| {
+        let f_lower = item.trim().to_ascii_lowercase();
+        if f_lower.is_empty() {
+            return false;
+        }
+        let f_stem = f_lower.strip_suffix(".exe").unwrap_or(&f_lower);
+        proc_lower == f_lower || proc_stem == f_stem
+    })
+}
 
 pub async fn start_event_loop(
     api_client: ApiClient,
@@ -17,6 +36,11 @@ pub async fn start_event_loop(
     idle_threshold_seconds: Arc<AtomicU64>,
     capture_screenshots: Arc<AtomicBool>,
     screenshot_interval_seconds: Arc<AtomicU64>,
+    track_input_activity: Arc<AtomicBool>,
+    keyboard_tracked_apps: Arc<RwLock<Vec<String>>>,
+    track_mouse_movement: Arc<AtomicBool>,
+    detect_mouse_jiggler: Arc<AtomicBool>,
+    update_interval_seconds: u64,
 ) {
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     
@@ -29,6 +53,25 @@ pub async fn start_event_loop(
     
     // Screenshot schedule tracker
     let mut last_screenshot = Utc::now();
+
+    // Non-content keyboard count & mouse activity state
+    let input_flush_secs = update_interval_seconds.max(30) as i64;
+    let mut input_segment_start = Utc::now();
+    let mut seg_keystrokes: u64 = 0;
+    let mut seg_typing_secs: u64 = 0;
+    let mut seg_mouse_dist: u64 = 0;
+    let mut seg_mouse_active_secs: u64 = 0;
+    let mut seg_mouse_clicks: u64 = 0;
+    let mut seg_jiggler_suspected = false;
+    let mut prev_cursor: Option<(i32, i32)> = None;
+    let mut jiggler_detector = JigglerDetector::new();
+
+    if track_input_activity.load(Ordering::Relaxed)
+        || track_mouse_movement.load(Ordering::Relaxed)
+        || detect_mouse_jiggler.load(Ordering::Relaxed)
+    {
+        start_input_hooks();
+    }
     
     info!("Main event loop tracking started.");
 
@@ -66,7 +109,35 @@ pub async fn start_event_loop(
                         });
                         let _ = cache.save_log("app", &log.to_string());
                     }
+
+                    let input_dur = (now - input_segment_start).num_seconds();
+                    if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
+                        let input_log = json!({
+                            "user_identity": active_user,
+                            "app_name": win.process_name,
+                            "window_title": win.title,
+                            "start_time": input_segment_start.to_rfc3339(),
+                            "end_time": now.to_rfc3339(),
+                            "duration_seconds": input_dur,
+                            "keystroke_count": seg_keystrokes,
+                            "active_typing_seconds": seg_typing_secs,
+                            "mouse_distance_px": seg_mouse_dist,
+                            "mouse_active_seconds": seg_mouse_active_secs,
+                            "mouse_clicks": seg_mouse_clicks,
+                            "jiggler_suspected": seg_jiggler_suspected
+                        });
+                        let _ = cache.save_log("input", &input_log.to_string());
+                    }
                 }
+                seg_keystrokes = 0;
+                seg_typing_secs = 0;
+                seg_mouse_dist = 0;
+                seg_mouse_active_secs = 0;
+                seg_mouse_clicks = 0;
+                seg_jiggler_suspected = false;
+                input_segment_start = now;
+                prev_cursor = None;
+                jiggler_detector.reset();
                 current_window = None;
             }
         } else if is_idle {
@@ -84,15 +155,42 @@ pub async fn start_event_loop(
                 let _ = cache.save_log("idle", &log.to_string());
             }
             window_start = now;
+            input_segment_start = now;
         }
 
-        // 2. Active Window Tracking (only if not idle)
+        // 2. Active Window Tracking & Input Metrics (only if not idle)
+        let cfg_track_input = track_input_activity.load(Ordering::Relaxed);
+        let cfg_track_mouse = track_mouse_movement.load(Ordering::Relaxed);
+        let cfg_detect_jiggler = detect_mouse_jiggler.load(Ordering::Relaxed);
+
+        if cfg_track_input || cfg_track_mouse || cfg_detect_jiggler {
+            start_input_hooks();
+        }
+
+        let raw_keys = take_keystrokes();
+        let raw_clicks = take_mouse_clicks();
+        let cur_pos = if cfg_track_mouse || cfg_detect_jiggler {
+            get_cursor_pos()
+        } else {
+            None
+        };
+        let dist_px: u64 = match (prev_cursor, cur_pos) {
+            (Some((px, py)), Some((cx, cy))) => {
+                let dx = (cx - px) as f64;
+                let dy = (cy - py) as f64;
+                ((dx * dx + dy * dy).sqrt().round()) as u64
+            }
+            _ => 0,
+        };
+        prev_cursor = cur_pos;
+
         if !is_idle {
             let polled_window = get_active_window();
             match (&current_window, &polled_window) {
                 (None, Some(new_win)) => {
                     current_window = Some(new_win.clone());
                     window_start = now;
+                    input_segment_start = now;
                 }
                 (Some(old_win), Some(new_win)) => {
                     if old_win.title != new_win.title || old_win.process_name != new_win.process_name {
@@ -110,6 +208,32 @@ pub async fn start_event_loop(
                             });
                             let _ = cache.save_log("app", &log.to_string());
                         }
+
+                        let input_dur = (now - input_segment_start).num_seconds();
+                        if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
+                            let input_log = json!({
+                                "user_identity": active_user,
+                                "app_name": old_win.process_name,
+                                "window_title": old_win.title,
+                                "start_time": input_segment_start.to_rfc3339(),
+                                "end_time": now.to_rfc3339(),
+                                "duration_seconds": input_dur,
+                                "keystroke_count": seg_keystrokes,
+                                "active_typing_seconds": seg_typing_secs,
+                                "mouse_distance_px": seg_mouse_dist,
+                                "mouse_active_seconds": seg_mouse_active_secs,
+                                "mouse_clicks": seg_mouse_clicks,
+                                "jiggler_suspected": seg_jiggler_suspected
+                            });
+                            let _ = cache.save_log("input", &input_log.to_string());
+                        }
+                        seg_keystrokes = 0;
+                        seg_typing_secs = 0;
+                        seg_mouse_dist = 0;
+                        seg_mouse_active_secs = 0;
+                        seg_mouse_clicks = 0;
+                        seg_jiggler_suspected = false;
+                        input_segment_start = now;
                         
                         // Set current to new
                         current_window = Some(new_win.clone());
@@ -131,10 +255,90 @@ pub async fn start_event_loop(
                         });
                         let _ = cache.save_log("app", &log.to_string());
                     }
+
+                    let input_dur = (now - input_segment_start).num_seconds();
+                    if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
+                        let input_log = json!({
+                            "user_identity": active_user,
+                            "app_name": old_win.process_name,
+                            "window_title": old_win.title,
+                            "start_time": input_segment_start.to_rfc3339(),
+                            "end_time": now.to_rfc3339(),
+                            "duration_seconds": input_dur,
+                            "keystroke_count": seg_keystrokes,
+                            "active_typing_seconds": seg_typing_secs,
+                            "mouse_distance_px": seg_mouse_dist,
+                            "mouse_active_seconds": seg_mouse_active_secs,
+                            "mouse_clicks": seg_mouse_clicks,
+                            "jiggler_suspected": seg_jiggler_suspected
+                        });
+                        let _ = cache.save_log("input", &input_log.to_string());
+                    }
+                    seg_keystrokes = 0;
+                    seg_typing_secs = 0;
+                    seg_mouse_dist = 0;
+                    seg_mouse_active_secs = 0;
+                    seg_mouse_clicks = 0;
+                    seg_jiggler_suspected = false;
+                    input_segment_start = now;
                     current_window = None;
                 }
                 (None, None) => {}
             }
+
+            if let Some(ref win) = current_window {
+                if cfg_track_input {
+                    let apps_guard = keyboard_tracked_apps.read().unwrap();
+                    if app_matches_filter(&win.process_name, &apps_guard) && raw_keys > 0 {
+                        seg_keystrokes += raw_keys;
+                        seg_typing_secs += 1;
+                    }
+                }
+                if cfg_track_mouse {
+                    seg_mouse_dist += dist_px;
+                    seg_mouse_clicks += raw_clicks;
+                    if dist_px > 0 || raw_clicks > 0 {
+                        seg_mouse_active_secs += 1;
+                    }
+                }
+                if cfg_detect_jiggler {
+                    if jiggler_detector.record_tick(cur_pos, dist_px, raw_keys, raw_clicks) {
+                        seg_jiggler_suspected = true;
+                    }
+                } else {
+                    jiggler_detector.reset();
+                }
+
+                let input_dur = (now - input_segment_start).num_seconds();
+                if input_dur >= input_flush_secs
+                    && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected)
+                {
+                    let input_log = json!({
+                        "user_identity": active_user,
+                        "app_name": win.process_name,
+                        "window_title": win.title,
+                        "start_time": input_segment_start.to_rfc3339(),
+                        "end_time": now.to_rfc3339(),
+                        "duration_seconds": input_dur,
+                        "keystroke_count": seg_keystrokes,
+                        "active_typing_seconds": seg_typing_secs,
+                        "mouse_distance_px": seg_mouse_dist,
+                        "mouse_active_seconds": seg_mouse_active_secs,
+                        "mouse_clicks": seg_mouse_clicks,
+                        "jiggler_suspected": seg_jiggler_suspected
+                    });
+                    let _ = cache.save_log("input", &input_log.to_string());
+                    seg_keystrokes = 0;
+                    seg_typing_secs = 0;
+                    seg_mouse_dist = 0;
+                    seg_mouse_active_secs = 0;
+                    seg_mouse_clicks = 0;
+                    seg_jiggler_suspected = false;
+                    input_segment_start = now;
+                }
+            }
+        } else {
+            jiggler_detector.reset();
         }
 
         // 3. Screenshot Capture Scheduler (only if not idle and configured)

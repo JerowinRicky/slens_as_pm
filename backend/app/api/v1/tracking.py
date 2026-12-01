@@ -6,7 +6,7 @@ from uuid import UUID
 
 from app.db.session import get_db
 from app.services.tracking_service import TrackingService
-from app.schemas.log import HeartbeatPayload, AppLogBatch, BrowserLogBatch, IdleLogBatch
+from app.schemas.log import HeartbeatPayload, AppLogBatch, BrowserLogBatch, IdleLogBatch, InputActivityBatch
 from app.api.dependencies import get_current_device, get_current_active_user, AdminOrAboveChecker
 from app.models.user import User
 from app.models.device import Device
@@ -57,6 +57,18 @@ async def post_idle_logs(
     tracking_service = TrackingService(db)
     logs_dict = [log.model_dump() for log in payload.logs]
     await tracking_service.log_idleness(current_device.id, logs_dict)
+    return {"status": "success"}
+
+
+@router.post("/input-logs", status_code=status.HTTP_202_ACCEPTED)
+async def post_input_logs(
+    payload: InputActivityBatch,
+    current_device: Device = Depends(get_current_device),
+    db: AsyncSession = Depends(get_db)
+):
+    tracking_service = TrackingService(db)
+    logs_dict = [log.model_dump() for log in payload.logs]
+    await tracking_service.log_input_activity(current_device.id, logs_dict)
     return {"status": "success"}
 
 @router.post("/screenshot", status_code=status.HTTP_202_ACCEPTED)

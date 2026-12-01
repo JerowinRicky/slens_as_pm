@@ -13,7 +13,6 @@ import PoliciesPage from './pages/PoliciesPage';
 import ReportsPage from './pages/ReportsPage';
 import AlertsPage from './pages/AlertsPage';
 import OrganizationPage from './pages/OrganizationPage';
-import RolesPage from './pages/RolesPage';
 import ScreenshotsPage from './pages/ScreenshotsPage';
 import LiveMonitoringPage from './pages/LiveMonitoringPage';
 import DeviceDetailsPage from './pages/DeviceDetailsPage';
@@ -60,7 +59,6 @@ export default function App() {
                       />
                       <Route path="/reports" element={<ReportsPage />} />
                       <Route path="/alerts" element={<AlertsPage />} />
-                      <Route path="/roles" element={<RolesPage />} />
                       <Route path="/organization" element={<OrganizationPage />} />
                       <Route path="/screenshots" element={<ScreenshotsPage />} />
                       <Route path="/live-monitoring" element={<LiveMonitoringPage />} />

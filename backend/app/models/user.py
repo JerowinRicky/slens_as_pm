@@ -23,6 +23,9 @@ class Organization(Base):
     devices: Mapped[List["Device"]] = relationship(back_populates="organization", cascade="all, delete-orphan")
     policies: Mapped[List["Policy"]] = relationship(back_populates="organization", cascade="all, delete-orphan")
     custom_roles: Mapped[List["CustomRole"]] = relationship(back_populates="organization", cascade="all, delete-orphan")
+    agent_config: Mapped[Optional["AgentConfig"]] = relationship(
+        back_populates="organization", cascade="all, delete-orphan", uselist=False
+    )
 
 
 class Department(Base):

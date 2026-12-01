@@ -6,5 +6,9 @@
   "idle_threshold_seconds": 300,
   "capture_screenshots": true,
   "screenshot_interval_seconds": 300,
-  "ws_bridge_port": 5005
+  "ws_bridge_port": 5005,
+  "track_input_activity": true,
+  "keyboard_tracked_apps": [],
+  "track_mouse_movement": true,
+  "detect_mouse_jiggler": true
 }

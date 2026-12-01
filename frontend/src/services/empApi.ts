@@ -211,6 +211,10 @@ export interface Policy {
   neutral_websites?: string[];
   unproductive_applications?: string[];
   unproductive_websites?: string[];
+  track_input_activity?: boolean;
+  keyboard_tracked_apps?: string[];
+  track_mouse_movement?: boolean;
+  detect_mouse_jiggler?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -229,6 +233,10 @@ export interface PolicyCreatePayload {
   neutral_websites?: string[];
   unproductive_applications?: string[];
   unproductive_websites?: string[];
+  track_input_activity?: boolean;
+  keyboard_tracked_apps?: string[];
+  track_mouse_movement?: boolean;
+  detect_mouse_jiggler?: boolean;
 }
 
 export interface DiscoveredActivities {
@@ -703,6 +711,61 @@ export const getDeviceRecentApps = (id: string, limit = 50): Promise<AxiosRespon
 export const getDeviceRecentSites = (id: string, limit = 50): Promise<AxiosResponse<DeviceBrowserLog[]>> =>
   api.get<DeviceBrowserLog[]>(`/devices/${id}/recent-sites?limit=${limit}`);
 
+export interface DeviceInputActivitySummary {
+  total_keystrokes: number;
+  active_typing_seconds: number;
+  total_mouse_distance_px: number;
+  mouse_active_seconds: number;
+  total_mouse_clicks: number;
+  jiggler_events: number;
+}
+
+export interface DeviceInputAppSummary {
+  app_name: string;
+  duration_seconds: number;
+  keystroke_count: number;
+  active_typing_seconds: number;
+  mouse_distance_px: number;
+  mouse_active_seconds: number;
+  mouse_clicks: number;
+  jiggler_events: number;
+}
+
+export interface DeviceInputRecentLog {
+  id: number;
+  user_identity: string;
+  app_name: string;
+  window_title?: string | null;
+  start_time: string;
+  end_time: string;
+  duration_seconds: number;
+  keystroke_count: number;
+  active_typing_seconds: number;
+  mouse_distance_px: number;
+  mouse_active_seconds: number;
+  mouse_clicks: number;
+  jiggler_suspected: boolean;
+}
+
+export interface DeviceInputActivityResponse {
+  summary: DeviceInputActivitySummary;
+  by_app: DeviceInputAppSummary[];
+  recent: DeviceInputRecentLog[];
+}
+
+export const getDeviceInputActivity = (
+  id: string,
+  hours = 24,
+  dateRange?: DateRange
+): Promise<AxiosResponse<DeviceInputActivityResponse>> => {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (dateRange) {
+    params.set('start_date', dateRange.startDate);
+    if (dateRange.endDate) params.set('end_date', dateRange.endDate);
+  }
+  return api.get<DeviceInputActivityResponse>(`/devices/${id}/input-activity?${params}`);
+};
+
 export const getDeviceAlerts = (id: string, limit = 50): Promise<AxiosResponse<AlertItem[]>> =>
   api.get<AlertItem[]>(`/devices/${id}/alerts?limit=${limit}`);
 
@@ -736,6 +799,10 @@ export interface AgentBuildConfig {
   capture_screenshots: boolean;
   screenshot_interval_seconds: number;
   ws_bridge_port: number;
+  track_input_activity?: boolean;
+  keyboard_tracked_apps?: string[];
+  track_mouse_movement?: boolean;
+  detect_mouse_jiggler?: boolean;
   compile_binary?: boolean;
   build_mode?: 'debug' | 'release';
 }
@@ -758,6 +825,21 @@ export interface AgentBuildResult {
     screenshot_interval_seconds: number;
     idle_threshold_seconds: number;
   };
+}
+
+export interface SavedAgentConfig {
+  organization_id: string;
+  backend_url: string;
+  update_interval_seconds: number;
+  idle_threshold_seconds: number;
+  capture_screenshots: boolean;
+  screenshot_interval_seconds: number;
+  ws_bridge_port: number;
+  track_input_activity: boolean;
+  keyboard_tracked_apps: string[];
+  track_mouse_movement: boolean;
+  detect_mouse_jiggler: boolean;
+  updated_at: string;
 }
 
 export interface MailRecipientPayload {
@@ -792,6 +874,9 @@ export const sendTestEmail = (recipient_email: string): Promise<AxiosResponse<{ 
 
 export const packageAgent = (data: AgentBuildConfig): Promise<AxiosResponse<AgentBuildResult>> =>
   api.post<AgentBuildResult>('/agent-build/package', data);
+
+export const getAgentBuildConfig = (orgId?: string): Promise<AxiosResponse<SavedAgentConfig | null>> =>
+  api.get<SavedAgentConfig | null>(`/agent-build/config${orgId ? `?org_id=${orgId}` : ''}`);
 
 export const getAgentBuildHistory = (orgId?: string): Promise<AxiosResponse<AgentBuildResult[]>> =>
   api.get<AgentBuildResult[]>(`/agent-build/history${orgId ? `?org_id=${orgId}` : ''}`);

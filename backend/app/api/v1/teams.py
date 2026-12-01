@@ -124,6 +124,15 @@ async def add_devices_to_team(
     device_service = DeviceService(db)
     org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
     team = await device_service.add_devices_to_team(team_id, payload.device_ids, org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="TEAM_DEVICES_ADDED",
+        entity_affected="Team",
+        details={"team_id": str(team_id), "device_ids": [str(d) for d in payload.device_ids]},
+        ip_address=ip_addr,
+    )
     return team
 
 @router.delete("/{team_id}/devices/{device_id}", response_model=TeamResponse)
@@ -137,4 +146,13 @@ async def remove_device_from_team(
     device_service = DeviceService(db)
     org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
     team = await device_service.remove_device_from_team(team_id, device_id, org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="TEAM_DEVICE_REMOVED",
+        entity_affected="Team",
+        details={"team_id": str(team_id), "device_id": str(device_id)},
+        ip_address=ip_addr,
+    )
     return team

@@ -109,8 +109,11 @@ class AuthService:
         await self.user_repo.revoke_refresh_token(refresh_token)
         return await self.issue_tokens(db_token.user_id)
 
-    async def logout_user(self, refresh_token: str) -> None:
+    async def logout_user(self, refresh_token: str) -> Optional[UUID]:
+        db_token = await self.user_repo.get_refresh_token(refresh_token)
+        user_id = db_token.user_id if db_token else None
         await self.user_repo.revoke_refresh_token(refresh_token)
+        return user_id
 
     async def update_profile(self, user: User, first_name: str, last_name: str) -> User:
         clean_first = first_name.strip()

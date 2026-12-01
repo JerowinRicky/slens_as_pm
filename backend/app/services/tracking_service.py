@@ -127,6 +127,20 @@ class TrackingService:
                     "description": f"User {log.get('user_identity')} was idle for {log.get('duration_seconds') // 60} minutes."
                 })
 
+    async def log_input_activity(self, device_id: UUID, logs: List[dict]) -> None:
+        created = await self.log_repo.create_input_activity_logs(device_id, logs)
+        for entry in created:
+            if entry.jiggler_suspected:
+                await self.log_repo.create_alert(device_id, {
+                    "alert_type": "Mouse Jiggler Suspected",
+                    "severity": "Medium",
+                    "title": f"Synthetic Mouse Activity Detected: {entry.app_name}",
+                    "description": (
+                        f"User {entry.user_identity} triggered repetitive mouse movement "
+                        f"({entry.mouse_distance_px}px) without keystrokes or clicks."
+                    ),
+                })
+
     async def save_screenshot(
         self, 
         device_id: UUID, 

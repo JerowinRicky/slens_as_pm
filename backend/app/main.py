@@ -56,9 +56,13 @@ app.mount("/storage", StaticFiles(directory=settings.STORAGE_PATH), name="storag
 
 @app.on_event("startup")
 async def ensure_schema_columns():
-    """Ensure 3-tier productivity policy columns exist in the active async database."""
+    """Ensure schema tables and columns exist in the active async database."""
     try:
+        from app.models.device import AgentConfig
+        from app.models.log import InputActivityLog
         async with async_engine.begin() as conn:
+            await conn.run_sync(AgentConfig.__table__.create, checkfirst=True)
+            await conn.run_sync(InputActivityLog.__table__.create, checkfirst=True)
             for col_name in (
                 "productive_applications",
                 "productive_websites",
@@ -69,6 +73,19 @@ async def ensure_schema_columns():
             ):
                 await conn.execute(
                     text(f"ALTER TABLE policies ADD COLUMN IF NOT EXISTS {col_name} VARCHAR[] DEFAULT '{{}}'::VARCHAR[] NOT NULL")
+                )
+            for tbl in ("policies", "agent_configs"):
+                await conn.execute(
+                    text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS track_input_activity BOOLEAN DEFAULT FALSE NOT NULL")
+                )
+                await conn.execute(
+                    text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS keyboard_tracked_apps VARCHAR[] DEFAULT '{{}}'::VARCHAR[] NOT NULL")
+                )
+                await conn.execute(
+                    text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS track_mouse_movement BOOLEAN DEFAULT FALSE NOT NULL")
+                )
+                await conn.execute(
+                    text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS detect_mouse_jiggler BOOLEAN DEFAULT FALSE NOT NULL")
                 )
     except Exception as exc:
         logger.warning(f"Startup schema check skipped or failed: {exc}")

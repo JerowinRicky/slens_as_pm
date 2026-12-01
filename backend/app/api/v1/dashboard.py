@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, desc, or_
 from sqlalchemy.orm import selectinload
@@ -12,6 +12,7 @@ from app.models.device import Device, DeviceStatus, Policy
 from app.models.log import ApplicationLog, BrowserLog, IdleLog, Alert, Heartbeat
 from app.api.dependencies import get_current_active_user, RoleChecker
 from app.models.user import User, Team
+import app.audit as audit
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -390,6 +391,7 @@ async def get_recent_alerts(
 
 @router.put("/alerts/resolve-all")
 async def resolve_all_alerts(
+    request: Request,
     user: Optional[str] = None,
     current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
     db: AsyncSession = Depends(get_db)
@@ -420,12 +422,22 @@ async def resolve_all_alerts(
         alert.is_resolved = True
         alert.resolved_at = datetime.now(timezone.utc)
 
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="ALERTS_RESOLVED_ALL",
+        entity_affected="Alert",
+        details={"resolved_count": len(alerts_to_resolve), "user_filter": user},
+        ip_address=ip_addr,
+    )
     await db.commit()
     return {"status": "success", "resolved_count": len(alerts_to_resolve)}
 
 
 @router.put("/alerts/{alert_id}/resolve")
 async def resolve_alert(
+    request: Request,
     alert_id: UUID,
     current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
     db: AsyncSession = Depends(get_db)
@@ -435,6 +447,15 @@ async def resolve_alert(
         raise HTTPException(status_code=404, detail="Alert not found")
     alert.is_resolved = True
     alert.resolved_at = datetime.now(timezone.utc)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="ALERT_RESOLVED",
+        entity_affected="Alert",
+        details={"alert_id": str(alert_id), "title": alert.title},
+        ip_address=ip_addr,
+    )
     await db.commit()
     return {"status": "success"}
 

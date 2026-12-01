@@ -236,6 +236,14 @@ export default function DashboardPage() {
     setWidgetsState(prev => prev.map(w => w.id === id ? { ...w, [field]: value } : w));
   };
 
+  const switchWidgetView = (id: string, chartType: string) => {
+    setWidgets(prev => {
+      const next = prev.map(w => (w.id === id ? { ...w, chartType } : w));
+      localStorage.setItem('emp_dashboard_widgets_config', JSON.stringify(next));
+      return next;
+    });
+  };
+
   const saveWidgetsLayout = () => {
     setWidgets(widgetsState);
     localStorage.setItem('emp_dashboard_widgets_config', JSON.stringify(widgetsState));
@@ -335,10 +343,10 @@ export default function DashboardPage() {
               <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} /> Productivity Split
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'donut')} color={w.chartType === 'donut' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'donut')} color={w.chartType === 'donut' ? 'primary' : 'default'}>
                 <PieChartIcon fontSize="inherit" />
               </IconButton>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'bar')} color={w.chartType === 'bar' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'bar')} color={w.chartType === 'bar' ? 'primary' : 'default'}>
                 <BarChartIcon fontSize="inherit" />
               </IconButton>
             </Box>
@@ -349,7 +357,7 @@ export default function DashboardPage() {
               <Typography color="text.secondary" sx={{ fontSize: '0.72rem' }}>No productivity logs for this timeframe</Typography>
             </Box>
           ) : (
-            <Box sx={{ flex: 1, minHeight: 0 }}>
+            <Box sx={{ flex: 1, minHeight: 220 }}>
               {w.chartType === 'pie' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
@@ -422,13 +430,13 @@ export default function DashboardPage() {
               <Devices fontSize="small" sx={{ color: '#2563EB' }} /> Top Applications ({hours}h)
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
                 <BarChartIcon sx={{ transform: 'rotate(90deg)' }} fontSize="inherit" />
               </IconButton>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'vertical_bar')} color={w.chartType === 'vertical_bar' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'vertical_bar')} color={w.chartType === 'vertical_bar' ? 'primary' : 'default'}>
                 <BarChartIcon fontSize="inherit" />
               </IconButton>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
                 <TableChart fontSize="inherit" />
               </IconButton>
             </Box>
@@ -439,7 +447,7 @@ export default function DashboardPage() {
               <Typography color="text.secondary" sx={{ fontSize: '0.72rem' }}>No application logs found</Typography>
             </Box>
           ) : (
-            <Box sx={{ flex: 1, minHeight: 0 }}>
+            <Box sx={{ flex: 1, minHeight: 220 }}>
               {w.chartType === 'horizontal_bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topApps.slice(0, 8)} layout="vertical" margin={{ left: -10, right: 10, top: 5, bottom: 5 }}>
@@ -531,13 +539,13 @@ export default function DashboardPage() {
               <List fontSize="small" sx={{ color: '#2563EB' }} /> Top Websites ({hours}h)
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
                 <BarChartIcon sx={{ transform: 'rotate(90deg)' }} fontSize="inherit" />
               </IconButton>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'vertical_bar')} color={w.chartType === 'vertical_bar' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'vertical_bar')} color={w.chartType === 'vertical_bar' ? 'primary' : 'default'}>
                 <BarChartIcon fontSize="inherit" />
               </IconButton>
-              <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
                 <TableChart fontSize="inherit" />
               </IconButton>
             </Box>
@@ -548,7 +556,7 @@ export default function DashboardPage() {
               <Typography color="text.secondary" sx={{ fontSize: '0.72rem' }}>No website logs found</Typography>
             </Box>
           ) : (
-            <Box sx={{ flex: 1, minHeight: 0 }}>
+            <Box sx={{ flex: 1, minHeight: 220 }}>
               {w.chartType === 'horizontal_bar' && (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topSites.slice(0, 8)} layout="vertical" margin={{ left: -10, right: 10, top: 5, bottom: 5 }}>
@@ -687,10 +695,10 @@ export default function DashboardPage() {
               </IconButton>
 
               <Box sx={{ display: 'flex', gap: 0.5, ml: 0.5 }}>
-                <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
+                <IconButton size="small" onClick={() => switchWidgetView(w.id, 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
                   <TableChart fontSize="inherit" />
                 </IconButton>
-                <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'grid')} color={w.chartType === 'grid' ? 'primary' : 'default'}>
+                <IconButton size="small" onClick={() => switchWidgetView(w.id, 'grid')} color={w.chartType === 'grid' ? 'primary' : 'default'}>
                   <ViewModule fontSize="inherit" />
                 </IconButton>
               </Box>
@@ -858,10 +866,10 @@ export default function DashboardPage() {
               </FormControl>
 
               <Box sx={{ display: 'flex', gap: 0.5, ml: 0.5 }}>
-                <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'feed')} color={w.chartType === 'feed' ? 'primary' : 'default'}>
+                <IconButton size="small" onClick={() => switchWidgetView(w.id, 'feed')} color={w.chartType === 'feed' ? 'primary' : 'default'}>
                   <List fontSize="inherit" />
                 </IconButton>
-                <IconButton size="small" onClick={() => updateWidgetField(w.id, 'chartType', 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
+                <IconButton size="small" onClick={() => switchWidgetView(w.id, 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
                   <TableChart fontSize="inherit" />
                 </IconButton>
               </Box>

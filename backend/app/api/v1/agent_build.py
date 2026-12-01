@@ -8,16 +8,18 @@ from typing import Optional, List
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.db.session import get_db
 from app.api.dependencies import get_current_active_user, RoleChecker, AdminOrAboveChecker
 from app.models.user import User, Organization
+from app.models.device import AgentConfig, Policy
 from app.auth.jwt import create_enrollment_token
 from app.core.config import settings
 from app.services import email_service
+import app.audit as audit
 
 router = APIRouter(prefix="/agent-build", tags=["agent-build"])
 _admin_or_above = AdminOrAboveChecker()
@@ -87,6 +89,10 @@ class AgentBuildRequest(BaseModel):
     capture_screenshots: bool = True
     screenshot_interval_seconds: int = 300
     ws_bridge_port: int = 5005
+    track_input_activity: bool = False
+    keyboard_tracked_apps: List[str] = Field(default_factory=list)
+    track_mouse_movement: bool = False
+    detect_mouse_jiggler: bool = False
     compile_binary: bool = False
     build_mode: str = "debug"  # 'debug' or 'release'
 
@@ -103,6 +109,21 @@ class AgentBuildResponse(BaseModel):
     config_summary: dict
     was_compiled: bool = False
     build_log: Optional[str] = None
+
+
+class AgentConfigResponse(BaseModel):
+    organization_id: str
+    backend_url: str
+    update_interval_seconds: int
+    idle_threshold_seconds: int
+    capture_screenshots: bool
+    screenshot_interval_seconds: int
+    ws_bridge_port: int
+    track_input_activity: bool = False
+    keyboard_tracked_apps: List[str] = Field(default_factory=list)
+    track_mouse_movement: bool = False
+    detect_mouse_jiggler: bool = False
+    updated_at: str
 
 
 class MailRecipient(BaseModel):
@@ -147,6 +168,8 @@ async def package_agent(
     # Clean backend_url (strip trailing slash)
     clean_backend_url = payload.backend_url.rstrip("/")
 
+    clean_tracked_apps = [a.strip() for a in payload.keyboard_tracked_apps if a and a.strip()]
+
     # Build agent config.json
     agent_config = {
         "backend_url": clean_backend_url,
@@ -157,6 +180,10 @@ async def package_agent(
         "capture_screenshots": payload.capture_screenshots,
         "screenshot_interval_seconds": payload.screenshot_interval_seconds,
         "ws_bridge_port": payload.ws_bridge_port,
+        "track_input_activity": payload.track_input_activity,
+        "keyboard_tracked_apps": clean_tracked_apps,
+        "track_mouse_movement": payload.track_mouse_movement,
+        "detect_mouse_jiggler": payload.detect_mouse_jiggler,
     }
 
     # Check if binary exists or if live compilation is requested
@@ -414,6 +441,64 @@ UNINSTALLATION INSTRUCTIONS:
     with open(os.path.join(build_dir, "metadata.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
+    # Persist runtime parameters (including backend_url) in the agent_configs table
+    existing_cfg_res = await db.execute(
+        select(AgentConfig).where(AgentConfig.organization_id == target_org_id)
+    )
+    saved_cfg = existing_cfg_res.scalar_one_or_none()
+    if saved_cfg:
+        saved_cfg.backend_url = clean_backend_url
+        saved_cfg.update_interval_seconds = payload.update_interval_seconds
+        saved_cfg.idle_threshold_seconds = payload.idle_threshold_seconds
+        saved_cfg.capture_screenshots = payload.capture_screenshots
+        saved_cfg.screenshot_interval_seconds = payload.screenshot_interval_seconds
+        saved_cfg.ws_bridge_port = payload.ws_bridge_port
+        saved_cfg.track_input_activity = payload.track_input_activity
+        saved_cfg.keyboard_tracked_apps = clean_tracked_apps
+        saved_cfg.track_mouse_movement = payload.track_mouse_movement
+        saved_cfg.detect_mouse_jiggler = payload.detect_mouse_jiggler
+    else:
+        saved_cfg = AgentConfig(
+            organization_id=target_org_id,
+            backend_url=clean_backend_url,
+            update_interval_seconds=payload.update_interval_seconds,
+            idle_threshold_seconds=payload.idle_threshold_seconds,
+            capture_screenshots=payload.capture_screenshots,
+            screenshot_interval_seconds=payload.screenshot_interval_seconds,
+            ws_bridge_port=payload.ws_bridge_port,
+            track_input_activity=payload.track_input_activity,
+            keyboard_tracked_apps=clean_tracked_apps,
+            track_mouse_movement=payload.track_mouse_movement,
+            detect_mouse_jiggler=payload.detect_mouse_jiggler,
+        )
+        db.add(saved_cfg)
+
+    # Keep Default Enrollment Policy aligned with Agent Config input toggles when building
+    default_pol_res = await db.execute(
+        select(Policy).where(
+            Policy.organization_id == target_org_id,
+            Policy.name == "Default Enrollment Policy",
+        )
+    )
+    default_pol = default_pol_res.scalar_one_or_none()
+    if default_pol:
+        default_pol.track_input_activity = payload.track_input_activity
+        default_pol.keyboard_tracked_apps = clean_tracked_apps
+        default_pol.track_mouse_movement = payload.track_mouse_movement
+        default_pol.detect_mouse_jiggler = payload.detect_mouse_jiggler
+
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="AGENT_PACKAGED",
+        entity_affected="AgentConfig",
+        details={"build_id": build_id, "organization_id": str(target_org_id), "backend_url": clean_backend_url},
+        ip_address=ip_addr,
+    )
+
+    await db.commit()
+
     base_url = str(request.base_url).rstrip("/")
     download_url = f"{base_url}/api/v1/agent-build/download/{build_id}"
     exe_download_url = f"{base_url}/api/v1/agent-build/download-exe/{build_id}"
@@ -434,9 +519,50 @@ UNINSTALLATION INSTRUCTIONS:
             "capture_screenshots": payload.capture_screenshots,
             "screenshot_interval_seconds": payload.screenshot_interval_seconds,
             "idle_threshold_seconds": payload.idle_threshold_seconds,
+            "track_input_activity": payload.track_input_activity,
+            "keyboard_tracked_apps": clean_tracked_apps,
+            "track_mouse_movement": payload.track_mouse_movement,
+            "detect_mouse_jiggler": payload.detect_mouse_jiggler,
         },
         was_compiled=was_compiled,
         build_log=build_log,
+    )
+
+
+@router.get("/config", response_model=Optional[AgentConfigResponse])
+@router.get("/config/", response_model=Optional[AgentConfigResponse], include_in_schema=False)
+async def get_saved_agent_config(
+    org_id: Optional[UUID] = None,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    target_org_id = org_id or current_user.organization_id
+    if current_user.role == "Admin" and target_org_id != current_user.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view agent configuration for your own organization."
+        )
+
+    res = await db.execute(
+        select(AgentConfig).where(AgentConfig.organization_id == target_org_id)
+    )
+    cfg = res.scalar_one_or_none()
+    if not cfg:
+        return None
+
+    return AgentConfigResponse(
+        organization_id=str(cfg.organization_id),
+        backend_url=cfg.backend_url,
+        update_interval_seconds=cfg.update_interval_seconds,
+        idle_threshold_seconds=cfg.idle_threshold_seconds,
+        capture_screenshots=cfg.capture_screenshots,
+        screenshot_interval_seconds=cfg.screenshot_interval_seconds,
+        ws_bridge_port=cfg.ws_bridge_port,
+        track_input_activity=cfg.track_input_activity,
+        keyboard_tracked_apps=list(cfg.keyboard_tracked_apps or []),
+        track_mouse_movement=cfg.track_mouse_movement,
+        detect_mouse_jiggler=cfg.detect_mouse_jiggler,
+        updated_at=cfg.updated_at.isoformat(),
     )
 
 
@@ -620,6 +746,7 @@ async def send_agent_mail(
     payload: SendAgentMailRequest,
     request: Request,
     current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
 ):
     build_dir = os.path.join(AGENT_STORAGE_DIR, payload.build_id)
     if not os.path.isdir(build_dir):
@@ -782,6 +909,16 @@ async def send_agent_mail(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Failed to send email: {first_err}. Please check your SMTP settings in Settings > Mail Config."
         )
+
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="AGENT_SETUP_EMAIL_SENT",
+        entity_affected="AgentBuild",
+        details={"build_id": payload.build_id, "sent_to": sent_to, "failed_count": len(failed)},
+        ip_address=ip_addr,
+    )
 
     if failed:
         failed_str = ", ".join(f["email"] for f in failed)

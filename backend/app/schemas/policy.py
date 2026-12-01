@@ -17,6 +17,10 @@ class PolicyCreate(BaseModel):
     neutral_websites: List[str] = Field(default_factory=list)
     unproductive_applications: List[str] = Field(default_factory=list)
     unproductive_websites: List[str] = Field(default_factory=list)
+    track_input_activity: bool = False
+    keyboard_tracked_apps: List[str] = Field(default_factory=list)
+    track_mouse_movement: bool = False
+    detect_mouse_jiggler: bool = False
 
 class PolicyUpdate(BaseModel):
     name: Optional[str] = None
@@ -32,6 +36,10 @@ class PolicyUpdate(BaseModel):
     neutral_websites: Optional[List[str]] = None
     unproductive_applications: Optional[List[str]] = None
     unproductive_websites: Optional[List[str]] = None
+    track_input_activity: Optional[bool] = None
+    keyboard_tracked_apps: Optional[List[str]] = None
+    track_mouse_movement: Optional[bool] = None
+    detect_mouse_jiggler: Optional[bool] = None
 
 class PolicyResponse(BaseModel):
     id: UUID
@@ -49,6 +57,10 @@ class PolicyResponse(BaseModel):
     neutral_websites: List[str] = Field(default_factory=list)
     unproductive_applications: List[str] = Field(default_factory=list)
     unproductive_websites: List[str] = Field(default_factory=list)
+    track_input_activity: bool = False
+    keyboard_tracked_apps: List[str] = Field(default_factory=list)
+    track_mouse_movement: bool = False
+    detect_mouse_jiggler: bool = False
     created_at: datetime
     updated_at: datetime
 

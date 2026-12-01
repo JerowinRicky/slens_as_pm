@@ -47,9 +47,19 @@ async def refresh(refresh_data: RefreshRequest, db: AsyncSession = Depends(get_d
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(refresh_data: RefreshRequest, db: AsyncSession = Depends(get_db)):
+async def logout(request: Request, refresh_data: RefreshRequest, db: AsyncSession = Depends(get_db)):
     auth_service = AuthService(db)
-    await auth_service.logout_user(refresh_data.refresh_token)
+    user_id = await auth_service.logout_user(refresh_data.refresh_token)
+    ip_addr = request.client.host if request.client else None
+    if user_id:
+        await audit.record(
+            db,
+            user_id=user_id,
+            action="USER_LOGOUT",
+            entity_affected="User",
+            details={"user_id": str(user_id)},
+            ip_address=ip_addr,
+        )
     return None
 
 
@@ -271,6 +281,7 @@ async def list_organizations(
 
 @router.post("/departments", response_model=DepartmentResponse)
 async def create_department(
+    request: Request,
     dept_data: DepartmentCreate,
     current_user: User = Depends(_admin_or_above),
     db: AsyncSession = Depends(get_db),
@@ -280,14 +291,35 @@ async def create_department(
     org_id = dept_data.organization_id
     if current_user.role == "Admin" and org_id != current_user.organization_id:
         raise HTTPException(status_code=403, detail="Cannot create departments in another organization.")
-    return await auth_service.create_department(org_id, dept_data.name)
+    dept = await auth_service.create_department(org_id, dept_data.name)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="DEPARTMENT_CREATED",
+        entity_affected="Department",
+        details={"department_id": str(dept.id), "name": dept.name, "organization_id": str(org_id)},
+        ip_address=ip_addr,
+    )
+    return dept
 
 
 @router.post("/teams", response_model=TeamResponse)
 async def create_team(
+    request: Request,
     team_data: TeamCreate,
     current_user: User = Depends(_admin_or_above),
     db: AsyncSession = Depends(get_db),
 ):
     auth_service = AuthService(db)
-    return await auth_service.create_team(team_data.department_id, team_data.name)
+    team = await auth_service.create_team(team_data.department_id, team_data.name)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="TEAM_CREATED",
+        entity_affected="Team",
+        details={"team_id": str(team.id), "name": team.name},
+        ip_address=ip_addr,
+    )
+    return team

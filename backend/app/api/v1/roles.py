@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Dict
 from uuid import UUID
@@ -8,6 +8,7 @@ from app.services.auth_service import AuthService
 from app.schemas.role import CustomRoleCreate, CustomRoleUpdate, CustomRoleResponse, PERMISSION_CATALOGUE
 from app.api.dependencies import get_current_active_user, AdminOrAboveChecker
 from app.models.user import User
+import app.audit as audit
 
 router = APIRouter(prefix="/roles", tags=["roles"])
 
@@ -24,6 +25,7 @@ async def list_permission_catalogue(
 
 @router.post("/", response_model=CustomRoleResponse, status_code=status.HTTP_201_CREATED)
 async def create_role(
+    request: Request,
     payload: CustomRoleCreate,
     current_user: User = Depends(_admin_or_above),
     db: AsyncSession = Depends(get_db),
@@ -31,6 +33,15 @@ async def create_role(
     """Create a custom role scoped to the caller's organization."""
     auth_service = AuthService(db)
     role = await auth_service.create_custom_role(current_user.organization_id, payload)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="ROLE_CREATED",
+        entity_affected="CustomRole",
+        details={"role_id": str(role.id), "name": role.name},
+        ip_address=ip_addr,
+    )
     resp = CustomRoleResponse.model_validate(role)
     resp.user_count = 0
     return resp
@@ -70,6 +81,7 @@ async def get_role(
 
 @router.put("/{role_id}", response_model=CustomRoleResponse)
 async def update_role(
+    request: Request,
     role_id: UUID,
     payload: CustomRoleUpdate,
     current_user: User = Depends(_admin_or_above),
@@ -77,6 +89,15 @@ async def update_role(
 ):
     auth_service = AuthService(db)
     role = await auth_service.update_custom_role(role_id, current_user.organization_id, payload)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="ROLE_UPDATED",
+        entity_affected="CustomRole",
+        details={"role_id": str(role_id), "name": role.name},
+        ip_address=ip_addr,
+    )
     resp = CustomRoleResponse.model_validate(role)
     resp.user_count = await auth_service.user_repo.count_users_with_role(role_id)
     return resp
@@ -84,10 +105,20 @@ async def update_role(
 
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_role(
+    request: Request,
     role_id: UUID,
     current_user: User = Depends(_admin_or_above),
     db: AsyncSession = Depends(get_db),
 ):
     auth_service = AuthService(db)
     await auth_service.delete_custom_role(role_id, current_user.organization_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="ROLE_DELETED",
+        entity_affected="CustomRole",
+        details={"role_id": str(role_id)},
+        ip_address=ip_addr,
+    )
     return None

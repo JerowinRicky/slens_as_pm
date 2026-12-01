@@ -7,7 +7,7 @@ import {
   Switch, Tooltip,
 } from '@mui/material';
 import {
-  Add, Business, PersonAdd, People, History,
+  Add, Business, PersonAdd, People, History, Security,
 } from '@mui/icons-material';
 import {
   getOrganizations, createOrganization,
@@ -17,6 +17,7 @@ import {
 } from '../services/empApi';
 import { useAuth } from '../context/AuthContext';
 import LoadingOverlay from '../components/LoadingOverlay';
+import RolesSection from '../components/RolesSection';
 
 const BASE_ROLES = ['Admin', 'Employee'];
 const SUPER_ROLES = ['SuperAdmin', 'Admin', 'Employee'];
@@ -40,16 +41,18 @@ const ROLE_COLOR: Record<string, { color: string; bg: string }> = {
 export default function OrganizationPage() {
   const { isSuperAdmin, isAdmin, user } = useAuth();
 
-  // SuperAdmin tabs: Organizations | Users | Audit Logs
-  // Admin tabs: Users
+  // SuperAdmin tabs: Organizations | Users | Roles | Audit Logs
+  // Admin tabs: Users | Roles
   const TABS = isSuperAdmin
     ? [
         { label: 'Organizations', icon: <Business fontSize="small" /> },
         { label: 'Users',         icon: <PersonAdd fontSize="small" /> },
+        { label: 'Roles',         icon: <Security fontSize="small" /> },
         { label: 'Audit Logs',    icon: <History fontSize="small" /> },
       ]
     : [
         { label: 'Users',         icon: <People fontSize="small" /> },
+        { label: 'Roles',         icon: <Security fontSize="small" /> },
       ];
 
   const [tab, setTab] = useState(0);
@@ -144,7 +147,8 @@ export default function OrganizationPage() {
   // Resolve tab indices accounting for SuperAdmin offset
   const ORG_TAB   = 0;
   const USER_TAB  = isSuperAdmin ? 1 : 0;
-  const AUDIT_TAB = isSuperAdmin ? 2 : -1;
+  const ROLES_TAB = isSuperAdmin ? 2 : 1;
+  const AUDIT_TAB = isSuperAdmin ? 3 : -1;
 
   useEffect(() => {
     if (isSuperAdmin && tab === AUDIT_TAB) {
@@ -377,6 +381,15 @@ export default function OrganizationPage() {
             )}
           </Grid>
         </Grid>
+      )}
+
+      {/* ── Roles tab ── */}
+      {tab === ROLES_TAB && (
+        <RolesSection
+          onRolesChanged={() => {
+            getCustomRoles().then(r => setCustomRoles(r.data)).catch(() => {});
+          }}
+        />
       )}
 
       {/* ── Audit Logs tab (SuperAdmin only) ── */}

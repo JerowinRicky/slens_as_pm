@@ -12,7 +12,7 @@ import {
   getCustomRoles, createCustomRole, updateCustomRole, deleteCustomRole,
   getPermissionCatalogue, type CustomRole, type RolePermissions, getErrorMessage,
 } from '../services/empApi';
-import LoadingOverlay from '../components/LoadingOverlay';
+import LoadingOverlay from './LoadingOverlay';
 
 // Permission groups for UI rendering
 const PERMISSION_GROUPS: { label: string; icon: React.ReactNode; keys: (keyof RolePermissions)[] }[] = [
@@ -55,7 +55,7 @@ function formatKey(key: string): string {
   return key.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 
-export default function RolesPage() {
+export default function RolesSection({ onRolesChanged }: { onRolesChanged?: () => void }) {
   const [roles, setRoles] = useState<CustomRole[]>([]);
   const [catalogue, setCatalogue] = useState<Record<string, string>>({});
   const [selectedRole, setSelectedRole] = useState<CustomRole | null>(null);
@@ -120,11 +120,13 @@ export default function RolesPage() {
         setSnack({ msg: `Role "${res.data.name}" created.`, severity: 'success' });
         setIsCreating(false);
         setSelectedRole(res.data);
+        onRolesChanged?.();
       } else if (selectedRole) {
         const res = await updateCustomRole(selectedRole.id, { name: draftName.trim(), description: draftDesc.trim() || undefined, permissions: draftPerms });
         setRoles(prev => prev.map(r => r.id === res.data.id ? res.data : r));
         setSelectedRole(res.data);
         setSnack({ msg: `Role "${res.data.name}" saved.`, severity: 'success' });
+        onRolesChanged?.();
       }
     } catch (e) {
       setSnack({ msg: getErrorMessage(e), severity: 'error' });
@@ -141,6 +143,7 @@ export default function RolesPage() {
       setRoles(prev => prev.filter(r => r.id !== selectedRole.id));
       setSnack({ msg: `Role "${selectedRole.name}" deleted.`, severity: 'success' });
       closePanel();
+      onRolesChanged?.();
     } catch (e) {
       setSnack({ msg: getErrorMessage(e), severity: 'error' });
     } finally {
@@ -151,7 +154,7 @@ export default function RolesPage() {
   const enabledCount = Object.values(draftPerms).filter(Boolean).length;
 
   return (
-    <Box sx={{ position: 'relative', minHeight: '80vh' }}>
+    <Box sx={{ position: 'relative', minHeight: '60vh' }}>
       {loading && <LoadingOverlay message="Loading roles..." />}
 
       {/* Header */}

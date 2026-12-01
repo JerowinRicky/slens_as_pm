@@ -1,5 +1,5 @@
 from typing import Optional
-from sqlalchemy import ForeignKey, String, Float, DateTime, Integer, JSON, BigInteger
+from sqlalchemy import ForeignKey, String, Float, DateTime, Integer, JSON, BigInteger, Boolean
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime
 from uuid import UUID
@@ -74,6 +74,29 @@ class IdleLog(Base):
 
     # Relationships
     device: Mapped["Device"] = relationship(back_populates="idle_logs")
+
+
+class InputActivityLog(Base):
+    """Non-content keyboard count and mouse movement/click telemetry per active window segment."""
+    __tablename__ = "input_activity_logs"
+
+    id: Mapped[int_pk]
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_identity: Mapped[str] = mapped_column(String(255), nullable=False)
+    app_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    window_title: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    keystroke_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    active_typing_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mouse_distance_px: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mouse_active_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    mouse_clicks: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    jiggler_suspected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    # Relationships
+    device: Mapped["Device"] = relationship(back_populates="input_activity_logs")
 
 
 class Screenshot(Base):

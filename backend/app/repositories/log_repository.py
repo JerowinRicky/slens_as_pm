@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 from datetime import datetime
 
-from app.models.log import Heartbeat, ApplicationLog, BrowserLog, IdleLog, Screenshot, Alert, AuditLog, ReportExport
+from app.models.log import Heartbeat, ApplicationLog, BrowserLog, IdleLog, Screenshot, Alert, AuditLog, ReportExport, InputActivityLog
 
 class LogRepository:
     def __init__(self, db: AsyncSession):
@@ -69,6 +69,27 @@ class LogRepository:
                 if existing.scalar_one_or_none():
                     continue
             db_log = IdleLog(device_id=device_id, **log)
+            self.db.add(db_log)
+            db_logs.append(db_log)
+        await self.db.flush()
+        return db_logs
+
+    # Input Activity Logs (keyboard counts & mouse movement/clicks — non-content)
+    async def create_input_activity_logs(self, device_id: UUID, logs: List[dict]) -> List[InputActivityLog]:
+        db_logs = []
+        for log in logs:
+            start_time = log.get("start_time")
+            app_name = log.get("app_name")
+            if start_time and app_name:
+                query = select(InputActivityLog).where(
+                    InputActivityLog.device_id == device_id,
+                    InputActivityLog.start_time == start_time,
+                    InputActivityLog.app_name == app_name,
+                )
+                existing = await self.db.execute(query)
+                if existing.scalar_one_or_none():
+                    continue
+            db_log = InputActivityLog(device_id=device_id, **log)
             self.db.add(db_log)
             db_logs.append(db_log)
         await self.db.flush()

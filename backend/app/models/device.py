@@ -24,12 +24,41 @@ class Policy(Base):
     neutral_websites: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
     unproductive_applications: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
     unproductive_websites: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
+    track_input_activity: Mapped[bool] = mapped_column(default=False, nullable=False)
+    keyboard_tracked_apps: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
+    track_mouse_movement: Mapped[bool] = mapped_column(default=False, nullable=False)
+    detect_mouse_jiggler: Mapped[bool] = mapped_column(default=False, nullable=False)
     created_at: Mapped[created_at_dt]
     updated_at: Mapped[updated_at_dt]
 
     # Relationships
     organization: Mapped["Organization"] = relationship(back_populates="policies")
     devices: Mapped[List["Device"]] = relationship(back_populates="policy")
+
+
+class AgentConfig(Base):
+    """Saved Agent Runtime Parameters per organization."""
+    __tablename__ = "agent_configs"
+
+    id: Mapped[uuid_pk]
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    backend_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    update_interval_seconds: Mapped[int] = mapped_column(default=60, nullable=False)
+    idle_threshold_seconds: Mapped[int] = mapped_column(default=300, nullable=False)
+    capture_screenshots: Mapped[bool] = mapped_column(default=True, nullable=False)
+    screenshot_interval_seconds: Mapped[int] = mapped_column(default=300, nullable=False)
+    ws_bridge_port: Mapped[int] = mapped_column(default=5005, nullable=False)
+    track_input_activity: Mapped[bool] = mapped_column(default=False, nullable=False)
+    keyboard_tracked_apps: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
+    track_mouse_movement: Mapped[bool] = mapped_column(default=False, nullable=False)
+    detect_mouse_jiggler: Mapped[bool] = mapped_column(default=False, nullable=False)
+    created_at: Mapped[created_at_dt]
+    updated_at: Mapped[updated_at_dt]
+
+    # Relationships
+    organization: Mapped["Organization"] = relationship(back_populates="agent_config")
 
 
 class Device(Base):
@@ -62,6 +91,7 @@ class Device(Base):
     idle_logs: Mapped[List["IdleLog"]] = relationship(back_populates="device", cascade="all, delete-orphan")
     screenshots: Mapped[List["Screenshot"]] = relationship(back_populates="device", cascade="all, delete-orphan")
     alerts: Mapped[List["Alert"]] = relationship(back_populates="device", cascade="all, delete-orphan")
+    input_activity_logs: Mapped[List["InputActivityLog"]] = relationship(back_populates="device", cascade="all, delete-orphan")
 
     @property
     def team_name(self) -> Optional[str]:

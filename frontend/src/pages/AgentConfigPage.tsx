@@ -13,7 +13,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail,
-  getOrgUsers, getAgentBuildHistory, getLatestAgentBuild,
+  getOrgUsers, getAgentBuildHistory, getLatestAgentBuild, getAgentBuildConfig,
   type Organization, type UserAccount, type AgentBuildResult
 } from '../services/empApi';
 
@@ -38,6 +38,10 @@ export default function AgentConfigPage() {
   const [captureScreenshots, setCaptureScreenshots] = useState(true);
   const [screenshotInterval, setScreenshotInterval] = useState(300);
   const [wsBridgePort, setWsBridgePort] = useState(5005);
+  const [trackInputActivity, setTrackInputActivity] = useState(false);
+  const [keyboardTrackedAppsInput, setKeyboardTrackedAppsInput] = useState('');
+  const [trackMouseMovement, setTrackMouseMovement] = useState(false);
+  const [detectMouseJiggler, setDetectMouseJiggler] = useState(false);
   const [compileBinary, setCompileBinary] = useState(false);
   const [buildMode, setBuildMode] = useState<'debug' | 'release'>('debug');
   const [showLogDialog, setShowLogDialog] = useState(false);
@@ -73,18 +77,48 @@ export default function AgentConfigPage() {
     if (selectedOrgId) {
       loadEnrollmentToken(selectedOrgId);
       loadOrgUsers();
+      loadSavedConfig(selectedOrgId);
       loadLatestBuild(selectedOrgId);
     }
   }, [selectedOrgId]);
 
+  const loadSavedConfig = async (orgId: string) => {
+    try {
+      const res = await getAgentBuildConfig(orgId);
+      if (res.data) {
+        setBackendUrl(res.data.backend_url);
+        setUpdateInterval(res.data.update_interval_seconds);
+        setIdleThreshold(res.data.idle_threshold_seconds);
+        setCaptureScreenshots(res.data.capture_screenshots);
+        setScreenshotInterval(res.data.screenshot_interval_seconds);
+        setWsBridgePort(res.data.ws_bridge_port);
+        setTrackInputActivity(!!res.data.track_input_activity);
+        setKeyboardTrackedAppsInput((res.data.keyboard_tracked_apps || []).join(', '));
+        setTrackMouseMovement(!!res.data.track_mouse_movement);
+        setDetectMouseJiggler(!!res.data.detect_mouse_jiggler);
+      } else {
+        setBackendUrl(defaultBackend);
+        setUpdateInterval(60);
+        setIdleThreshold(300);
+        setCaptureScreenshots(true);
+        setScreenshotInterval(300);
+        setWsBridgePort(5005);
+        setTrackInputActivity(false);
+        setKeyboardTrackedAppsInput('');
+        setTrackMouseMovement(false);
+        setDetectMouseJiggler(false);
+      }
+    } catch (err) {
+      // Fall back to default parameters if no saved config exists
+    }
+  };
+
   const loadLatestBuild = async (orgId: string) => {
     try {
       const res = await getLatestAgentBuild(orgId);
-      if (res.data) {
-        setBuildResult(res.data);
-      }
+      setBuildResult(res.data || null);
     } catch (err) {
-      // No builds found yet
+      setBuildResult(null);
     }
   };
 
@@ -157,6 +191,11 @@ export default function AgentConfigPage() {
         setBuildStep('Staging pre-compiled binary into isolated sandbox...');
       }
 
+      const parsedTrackedApps = keyboardTrackedAppsInput
+        .split(/[,\n]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+
       const res = await packageAgent({
         organization_id: selectedOrgId,
         backend_url: backendUrl,
@@ -165,11 +204,18 @@ export default function AgentConfigPage() {
         capture_screenshots: captureScreenshots,
         screenshot_interval_seconds: screenshotInterval,
         ws_bridge_port: wsBridgePort,
+        track_input_activity: trackInputActivity,
+        keyboard_tracked_apps: parsedTrackedApps,
+        track_mouse_movement: trackMouseMovement,
+        detect_mouse_jiggler: detectMouseJiggler,
         compile_binary: compileBinary,
         build_mode: buildMode,
       });
 
       setBuildResult(res.data);
+      if (res.data.config_summary?.backend_url) {
+        setBackendUrl(res.data.config_summary.backend_url);
+      }
       setBuildStep('Build completed successfully!');
     } catch (err: any) {
       setBuildError(err.response?.data?.detail || 'Failed to build agent package. Ensure Cargo is available and backend is restarted.');
@@ -468,6 +514,82 @@ export default function AgentConfigPage() {
                     value={wsBridgePort}
                     onChange={(e) => setWsBridgePort(parseInt(e.target.value) || 5005)}
                   />
+                </Grid>
+
+                <Grid size={{ xs: 12 }}>
+                  <Box sx={{ mt: 1, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1 }}>
+                      Input Activity & Anti-Idle Telemetry
+                    </Typography>
+
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      <Box>
+                        <FormControlLabel
+                          control={
+                            <Switch
+                              checked={trackInputActivity}
+                              onChange={(e) => setTrackInputActivity(e.target.checked)}
+                              color="primary"
+                              size="small"
+                            />
+                          }
+                          label={
+                            <Typography sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                              Enable Keyboard Activity Counting
+                            </Typography>
+                          }
+                        />
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 4, mt: -0.5, fontSize: '0.7rem' }}>
+                          Records keystroke counts & active typing seconds only — typed text and passwords are never captured.
+                        </Typography>
+                      </Box>
+
+                      {trackInputActivity && (
+                        <TextField
+                          label="Specific Applications for Keyboard Count (Optional)"
+                          fullWidth
+                          size="small"
+                          placeholder="e.g. Code.exe, chrome.exe, WINWORD.EXE"
+                          helperText="Leave blank to count typing across all applications, or list comma-separated apps."
+                          value={keyboardTrackedAppsInput}
+                          onChange={(e) => setKeyboardTrackedAppsInput(e.target.value)}
+                          sx={{ mt: 0.5, bgcolor: '#FFFFFF' }}
+                        />
+                      )}
+
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={trackMouseMovement}
+                            onChange={(e) => setTrackMouseMovement(e.target.checked)}
+                            color="primary"
+                            size="small"
+                          />
+                        }
+                        label={
+                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                            Enable Mouse Movement & Click Tracking
+                          </Typography>
+                        }
+                      />
+
+                      <FormControlLabel
+                        control={
+                          <Switch
+                            checked={detectMouseJiggler}
+                            onChange={(e) => setDetectMouseJiggler(e.target.checked)}
+                            color="primary"
+                            size="small"
+                          />
+                        }
+                        label={
+                          <Typography sx={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                            Enable Mouse-Jiggler Detection Alerts
+                          </Typography>
+                        }
+                      />
+                    </Box>
+                  </Box>
                 </Grid>
               </Grid>
             </CardContent>

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, distinct, func
 from typing import List, Dict
@@ -11,6 +11,7 @@ from app.api.dependencies import get_current_active_user, get_current_device, Ro
 from app.models.user import User
 from app.models.device import Device
 from app.models.log import ApplicationLog, BrowserLog
+import app.audit as audit
 
 router = APIRouter(prefix="/policies", tags=["policies"])
 
@@ -72,6 +73,7 @@ async def get_discovered_activities(
 
 @router.post("/", response_model=PolicyResponse)
 async def create_policy(
+    request: Request,
     payload: PolicyCreate,
     current_user: User = Depends(AdminOrAboveChecker()),
     db: AsyncSession = Depends(get_db)
@@ -81,6 +83,15 @@ async def create_policy(
         current_user.organization_id, 
         payload.name, 
         payload.model_dump(exclude={"name"})
+    )
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="POLICY_CREATED",
+        entity_affected="Policy",
+        details={"policy_id": str(policy.id), "name": policy.name},
+        ip_address=ip_addr,
     )
     return policy
 
@@ -104,6 +115,7 @@ async def list_policies(
 
 @router.put("/{policy_id}", response_model=PolicyResponse)
 async def update_policy(
+    request: Request,
     policy_id: UUID,
     payload: PolicyUpdate,
     current_user: User = Depends(AdminOrAboveChecker()),
@@ -113,10 +125,20 @@ async def update_policy(
     org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
     update_data = payload.model_dump(exclude_unset=True)
     policy = await device_service.update_policy(policy_id, org_id, update_data)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="POLICY_UPDATED",
+        entity_affected="Policy",
+        details={"policy_id": str(policy_id), "name": policy.name},
+        ip_address=ip_addr,
+    )
     return policy
 
 @router.delete("/{policy_id}")
 async def delete_policy(
+    request: Request,
     policy_id: UUID,
     current_user: User = Depends(AdminOrAboveChecker()),
     db: AsyncSession = Depends(get_db)
@@ -124,4 +146,13 @@ async def delete_policy(
     device_service = DeviceService(db)
     org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
     await device_service.delete_policy(policy_id, org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="POLICY_DELETED",
+        entity_affected="Policy",
+        details={"policy_id": str(policy_id)},
+        ip_address=ip_addr,
+    )
     return {"status": "success", "message": "Policy deleted successfully"}

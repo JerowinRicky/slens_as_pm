@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, Button, Grid,
   FormControl, InputLabel, Select, MenuItem, InputAdornment, IconButton,
-  Alert, CircularProgress, Divider, Tabs, Tab
+  Alert, CircularProgress, Tabs, Tab
 } from '@mui/material';
 import {
   Email, Save, Send, Visibility, VisibilityOff, Settings as SettingsIcon
@@ -277,19 +277,6 @@ export default function SettingsPage() {
                   >
                     {testing ? 'Sending Test...' : 'Send Test Email'}
                   </Button>
-                </Box>
-
-                <Divider sx={{ my: 3 }} />
-
-                <Box sx={{ bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', p: 1.5, borderRadius: 2 }}>
-                  <Typography variant="subtitle2" sx={{ color: '#0F172A', fontWeight: 700, mb: 0.5 }}>
-                    Quick SMTP Guide:
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', lineHeight: 1.5 }}>
-                    • <strong>Google / Gmail:</strong> Use Host <code>smtp.gmail.com</code>, Port <code>587</code>, STARTTLS, and generate an <em>App Password</em> in Google Account security.
-                    <br />
-                    • <strong>Microsoft 365:</strong> Use Host <code>smtp.office365.com</code>, Port <code>587</code>, STARTTLS.
-                  </Typography>
                 </Box>
               </CardContent>
             </Card>

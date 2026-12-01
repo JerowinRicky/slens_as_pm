@@ -151,7 +151,14 @@ class DeviceService:
         if policies:
             return policies[0]
             
-        # Create automatic default policy if none exists
+        # Create automatic default policy if none exists (seed input toggles from AgentConfig if saved)
+        from sqlalchemy import select
+        from app.models.device import AgentConfig
+        cfg_res = await self.device_repo.db.execute(
+            select(AgentConfig).where(AgentConfig.organization_id == device.organization_id)
+        )
+        saved_cfg = cfg_res.scalar_one_or_none()
+
         default_policy = await self.device_repo.create_policy(
             organization_id=device.organization_id,
             name="Default Enrollment Policy",
@@ -161,7 +168,11 @@ class DeviceService:
                 "capture_screenshots": True,
                 "idle_threshold_seconds": 300,
                 "blacklisted_websites": [],
-                "blacklisted_applications": []
+                "blacklisted_applications": [],
+                "track_input_activity": saved_cfg.track_input_activity if saved_cfg else False,
+                "keyboard_tracked_apps": list(saved_cfg.keyboard_tracked_apps) if saved_cfg else [],
+                "track_mouse_movement": saved_cfg.track_mouse_movement if saved_cfg else False,
+                "detect_mouse_jiggler": saved_cfg.detect_mouse_jiggler if saved_cfg else False,
             }
         )
         

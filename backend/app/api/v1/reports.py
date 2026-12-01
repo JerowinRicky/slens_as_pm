@@ -3,7 +3,7 @@ Reports API – uses FastAPI BackgroundTasks so no Celery worker is needed.
 The report is generated asynchronously in the same process after the HTTP
 response has been returned to the client (202 Accepted).
 """
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, desc
 from pydantic import BaseModel
@@ -20,6 +20,7 @@ from app.models.user import User
 from app.models.log import ApplicationLog, BrowserLog, ReportExport
 from app.models.device import Device
 from app.core.config import settings
+import app.audit as audit
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -269,6 +270,7 @@ async def _run_in_background(report_id: str, org_id: str, report_type: str,
 
 @router.post("/export", response_model=ReportStatusResponse, status_code=status.HTTP_202_ACCEPTED)
 async def request_report(
+    request: Request,
     payload: ReportRequest,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
@@ -284,6 +286,15 @@ async def request_report(
         report_type=payload.report_type,
         format=payload.format,
         storage_path=placeholder_path,
+    )
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="REPORT_EXPORTED",
+        entity_affected="ReportExport",
+        details={"report_id": str(report.id), "report_type": payload.report_type, "format": payload.format},
+        ip_address=ip_addr,
     )
     await db.commit()
     await db.refresh(report)

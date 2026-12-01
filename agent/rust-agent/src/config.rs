@@ -8,6 +8,7 @@ fn default_idle_threshold() -> u64 { 300 }
 fn default_capture_screenshots() -> bool { true }
 fn default_screenshot_interval() -> u64 { 600 }
 fn default_ws_bridge_port() -> u16 { 5005 }
+fn default_false() -> bool { false }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
@@ -31,6 +32,14 @@ pub struct Config {
     pub screenshot_interval_seconds: u64,
     #[serde(default = "default_ws_bridge_port")]
     pub ws_bridge_port: u16,
+    #[serde(default = "default_false")]
+    pub track_input_activity: bool,
+    #[serde(default)]
+    pub keyboard_tracked_apps: Vec<String>,
+    #[serde(default = "default_false")]
+    pub track_mouse_movement: bool,
+    #[serde(default = "default_false")]
+    pub detect_mouse_jiggler: bool,
 }
 
 impl Default for Config {
@@ -46,6 +55,10 @@ impl Default for Config {
             capture_screenshots: true,
             screenshot_interval_seconds: 600,
             ws_bridge_port: 5005,
+            track_input_activity: false,
+            keyboard_tracked_apps: Vec::new(),
+            track_mouse_movement: false,
+            detect_mouse_jiggler: false,
         }
     }
 }

@@ -45,6 +45,25 @@ class BrowserLogBatch(BaseModel):
 class IdleLogBatch(BaseModel):
     logs: List[IdleLogPayload]
 
+
+class InputActivityPayload(BaseModel):
+    user_identity: str
+    app_name: str
+    window_title: Optional[str] = None
+    start_time: datetime
+    end_time: datetime
+    duration_seconds: int = Field(default=0, ge=0)
+    keystroke_count: int = Field(default=0, ge=0)
+    active_typing_seconds: int = Field(default=0, ge=0)
+    mouse_distance_px: int = Field(default=0, ge=0)
+    mouse_active_seconds: int = Field(default=0, ge=0)
+    mouse_clicks: int = Field(default=0, ge=0)
+    jiggler_suspected: bool = False
+
+
+class InputActivityBatch(BaseModel):
+    logs: List[InputActivityPayload]
+
 class AlertCreate(BaseModel):
     alert_type: str
     severity: str

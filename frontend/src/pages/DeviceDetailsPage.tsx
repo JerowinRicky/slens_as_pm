@@ -17,10 +17,10 @@ import {
 } from 'recharts';
 import {
   getDevice, getDeviceTopApps, getDeviceTopSites, getDeviceRecentApps,
-  getDeviceRecentSites, getDeviceAlerts, approveDevice, blockDevice,
+  getDeviceRecentSites, getDeviceAlerts, getDeviceInputActivity, approveDevice, blockDevice,
   resolveAlert, getPolicies, getErrorMessage, isDeviceOnline, type Device, type Policy,
   type TopApp, type TopSite, type DeviceAppLog, type DeviceBrowserLog,
-  type AlertItem, type DateRange
+  type AlertItem, type DateRange, type DeviceInputActivityResponse
 } from '../services/empApi';
 import LoadingOverlay from '../components/LoadingOverlay';
 
@@ -76,6 +76,7 @@ export default function DeviceDetailsPage() {
   const [recentSites, setRecentSites] = useState<DeviceBrowserLog[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [screenshots, setScreenshots] = useState<ScreenshotItem[]>([]);
+  const [inputActivity, setInputActivity] = useState<DeviceInputActivityResponse | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -106,7 +107,8 @@ export default function DeviceDetailsPage() {
         topSitesRes,
         recentAppsRes,
         recentSitesRes,
-        alertsRes
+        alertsRes,
+        inputRes
       ] = await Promise.allSettled([
         getDevice(deviceId),
         getPolicies(),
@@ -114,7 +116,8 @@ export default function DeviceDetailsPage() {
         getDeviceTopSites(deviceId, hours, dateRange),
         getDeviceRecentApps(deviceId, 50),
         getDeviceRecentSites(deviceId, 50),
-        getDeviceAlerts(deviceId, 50)
+        getDeviceAlerts(deviceId, 50),
+        getDeviceInputActivity(deviceId, hours, dateRange)
       ]);
 
       if (devRes.status === 'fulfilled') setDevice(devRes.value.data);
@@ -124,6 +127,7 @@ export default function DeviceDetailsPage() {
       if (recentAppsRes.status === 'fulfilled') setRecentApps(recentAppsRes.value.data);
       if (recentSitesRes.status === 'fulfilled') setRecentSites(recentSitesRes.value.data);
       if (alertsRes.status === 'fulfilled') setAlerts(alertsRes.value.data);
+      if (inputRes.status === 'fulfilled') setInputActivity(inputRes.value.data);
 
       // Fetch screenshots
       const token = getToken();
@@ -420,10 +424,11 @@ export default function DeviceDetailsPage() {
           <Tab icon={<Language sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label="Websites Visited" />
           <Tab icon={<CameraAlt sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Screenshots (${screenshots.length})`} />
           <Tab icon={<TrendingUp sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Alerts (${alerts.length})`} />
+          <Tab icon={<AccessTime sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label="Input Activity" />
         </Tabs>
 
-        {/* Timeframe filter for charts (only visible on Apps/Sites tabs) */}
-        {(activeTab === 0 || activeTab === 1) && (
+        {/* Timeframe filter for charts (visible on Apps/Sites/Input Activity tabs) */}
+        {(activeTab === 0 || activeTab === 1 || activeTab === 4) && (
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, mt: { xs: 1, sm: 0 }, flexWrap: 'wrap' }}>
             <FormControl size="small" sx={{ minWidth: 110 }}>
               <InputLabel>Timeframe</InputLabel>
@@ -831,6 +836,134 @@ export default function DeviceDetailsPage() {
             </TableContainer>
           </CardContent>
         </Card>
+      )}
+
+      {activeTab === 4 && (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+          {/* Summary KPI Row */}
+          <Grid container spacing={1.5}>
+            {[
+              { label: 'Total Keystrokes', value: (inputActivity?.summary.total_keystrokes ?? 0).toLocaleString(), color: '#2563EB' },
+              { label: 'Active Typing Time', value: formatDuration(inputActivity?.summary.active_typing_seconds ?? 0), color: '#0F172A' },
+              { label: 'Mouse Distance', value: `${(inputActivity?.summary.total_mouse_distance_px ?? 0).toLocaleString()} px`, color: '#10B981' },
+              { label: 'Mouse Clicks', value: (inputActivity?.summary.total_mouse_clicks ?? 0).toLocaleString(), color: '#8B5CF6' },
+              { label: 'Jiggler Detections', value: String(inputActivity?.summary.jiggler_events ?? 0), color: (inputActivity?.summary.jiggler_events ?? 0) > 0 ? '#EF4444' : '#64748B' },
+            ].map((item) => (
+              <Grid key={item.label} size={{ xs: 6, sm: 4, md: 2.4 }}>
+                <Card>
+                  <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontSize: '0.68rem', fontWeight: 600 }}>
+                      {item.label}
+                    </Typography>
+                    <Typography variant="h6" sx={{ fontWeight: 800, color: item.color, mt: 0.25 }}>
+                      {item.value}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+            ))}
+          </Grid>
+
+          <Grid container spacing={2.5}>
+            {/* Per-Application Input Breakdown */}
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Card>
+                <CardContent sx={{ p: 2 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.secondary' }}>
+                    Keyboard & Mouse Activity by Application
+                  </Typography>
+                  <TableContainer sx={{ maxHeight: 320, overflowY: 'auto' }}>
+                    <Table size="small" stickyHeader>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Application</TableCell>
+                          <TableCell align="right">Keystrokes</TableCell>
+                          <TableCell align="right">Typing Time</TableCell>
+                          <TableCell align="right">Mouse Dist</TableCell>
+                          <TableCell align="right">Clicks</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {!inputActivity?.by_app?.length ? (
+                          <TableRow>
+                            <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                              No input activity metrics recorded in this timeframe.
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          inputActivity.by_app.map((row) => (
+                            <TableRow key={row.app_name} hover>
+                              <TableCell sx={{ fontWeight: 600 }}>
+                                {row.app_name}
+                                {row.jiggler_events > 0 && (
+                                  <Chip label={`Jiggler (${row.jiggler_events})`} size="small" color="error" sx={{ ml: 1, height: 16, fontSize: '0.58rem' }} />
+                                )}
+                              </TableCell>
+                              <TableCell align="right">{row.keystroke_count.toLocaleString()}</TableCell>
+                              <TableCell align="right">{formatDuration(row.active_typing_seconds)}</TableCell>
+                              <TableCell align="right">{row.mouse_distance_px.toLocaleString()} px</TableCell>
+                              <TableCell align="right">{row.mouse_clicks.toLocaleString()}</TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </CardContent>
+              </Card>
+            </Grid>
+
+            {/* Recent Input Activity Segments */}
+            <Grid size={{ xs: 12, md: 6 }}>
+              <Card>
+                <CardContent sx={{ p: 2 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.secondary' }}>
+                    Recent Input Segments
+                  </Typography>
+                  <TableContainer sx={{ maxHeight: 320, overflowY: 'auto' }}>
+                    <Table size="small" stickyHeader>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>App</TableCell>
+                          <TableCell>Start Time</TableCell>
+                          <TableCell align="right">Keys</TableCell>
+                          <TableCell align="right">Mouse</TableCell>
+                          <TableCell align="right">Clicks</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {!inputActivity?.recent?.length ? (
+                          <TableRow>
+                            <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                              No input segments recorded.
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          inputActivity.recent.map((seg) => (
+                            <TableRow key={seg.id} hover>
+                              <TableCell sx={{ fontWeight: 600 }}>
+                                {seg.app_name}
+                                {seg.jiggler_suspected && (
+                                  <Chip label="Jiggler" size="small" color="error" sx={{ ml: 0.75, height: 16, fontSize: '0.58rem' }} />
+                                )}
+                              </TableCell>
+                              <TableCell sx={{ color: 'text.secondary', fontSize: '0.72rem' }}>
+                                {new Date(seg.start_time).toLocaleString()}
+                              </TableCell>
+                              <TableCell align="right">{seg.keystroke_count}</TableCell>
+                              <TableCell align="right">{seg.mouse_distance_px} px</TableCell>
+                              <TableCell align="right">{seg.mouse_clicks}</TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </CardContent>
+              </Card>
+            </Grid>
+          </Grid>
+        </Box>
       )}
 
       {/* Approval Dialog */}

@@ -35,6 +35,10 @@ const DEFAULT_FORM = {
   unproductive_websites: [] as string[],
   blacklisted_websites: [] as string[],
   blacklisted_applications: [] as string[],
+  track_input_activity: false,
+  keyboard_tracked_apps: [] as string[],
+  track_mouse_movement: false,
+  detect_mouse_jiggler: false,
 };
 
 export default function PoliciesPage() {
@@ -114,6 +118,10 @@ export default function PoliciesPage() {
       unproductive_websites: unprodSites,
       blacklisted_websites: unprodSites,
       blacklisted_applications: unprodApps,
+      track_input_activity: !!p.track_input_activity,
+      keyboard_tracked_apps: p.keyboard_tracked_apps || [],
+      track_mouse_movement: !!p.track_mouse_movement,
+      detect_mouse_jiggler: !!p.detect_mouse_jiggler,
     });
 
     setInputApp('');
@@ -457,6 +465,77 @@ export default function PoliciesPage() {
                     sx={{ py: 0.25 }}
                     size="small"
                   />
+                </Box>
+              </Box>
+
+              {/* Subsection: Input Activity & Mouse Telemetry */}
+              <Box sx={{
+                p: 1.25, mb: 1.5, borderRadius: 2,
+                bgcolor: '#F8FAFC',
+                border: '1px solid #E2E8F0'
+              }}>
+                <Typography variant="body2" sx={{ fontWeight: 700, color: '#0F172A', fontSize: '0.72rem', mb: 0.75 }}>
+                  Input Activity & Mouse Telemetry
+                </Typography>
+
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.68rem', color: '#0F172A' }}>
+                      Keyboard Typing Counts (All or Selected Apps)
+                    </Typography>
+                    <Switch
+                      checked={form.track_input_activity}
+                      onChange={(e) => setForm({ ...form, track_input_activity: e.target.checked })}
+                      color="primary"
+                      size="small"
+                    />
+                  </Box>
+
+                  {form.track_input_activity && (
+                    <TextField
+                      size="small"
+                      fullWidth
+                      placeholder="Specific apps (e.g. Code.exe, chrome.exe) — leave empty for all"
+                      value={form.keyboard_tracked_apps.join(', ')}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          keyboard_tracked_apps: e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      sx={{
+                        my: 0.5,
+                        '& .MuiOutlinedInput-root': { bgcolor: '#FFFFFF', fontSize: '0.7rem' },
+                      }}
+                    />
+                  )}
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.68rem', color: '#0F172A' }}>
+                      Mouse Movement & Click Tracking
+                    </Typography>
+                    <Switch
+                      checked={form.track_mouse_movement}
+                      onChange={(e) => setForm({ ...form, track_mouse_movement: e.target.checked })}
+                      color="primary"
+                      size="small"
+                    />
+                  </Box>
+
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography variant="caption" sx={{ fontWeight: 600, fontSize: '0.68rem', color: '#0F172A' }}>
+                      Mouse-Jiggler Detection Alerts
+                    </Typography>
+                    <Switch
+                      checked={form.detect_mouse_jiggler}
+                      onChange={(e) => setForm({ ...form, detect_mouse_jiggler: e.target.checked })}
+                      color="primary"
+                      size="small"
+                    />
+                  </Box>
                 </Box>
               </Box>
 
@@ -894,6 +973,21 @@ export default function PoliciesPage() {
                     <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>⏱ Interval: {p.screenshot_interval_minutes}m</Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>💤 Idle Trigger: {p.idle_threshold_seconds / 60}m</Typography>
+                      {p.track_input_activity && (
+                        <Typography variant="caption" sx={{ fontSize: '0.65rem', color: '#2563EB', fontWeight: 600 }}>
+                          ⌨ Typing Count: {p.keyboard_tracked_apps?.length ? p.keyboard_tracked_apps.join(', ') : 'All Apps'}
+                        </Typography>
+                      )}
+                      {p.track_mouse_movement && (
+                        <Typography variant="caption" sx={{ fontSize: '0.65rem', color: '#059669', fontWeight: 600 }}>
+                          🖱 Mouse Tracking On
+                        </Typography>
+                      )}
+                      {p.detect_mouse_jiggler && (
+                        <Typography variant="caption" sx={{ fontSize: '0.65rem', color: '#D97706', fontWeight: 600 }}>
+                          🛡 Jiggler Alerts On
+                        </Typography>
+                      )}
                     </Box>
                   </CardContent>
                 </Card>

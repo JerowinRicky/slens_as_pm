@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from pydantic import BaseModel, EmailStr
 from typing import Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.db.session import get_db
 from app.api.dependencies import get_current_active_user, AdminOrAboveChecker
 from app.models.user import User
 from app.services import email_service
+import app.audit as audit
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 _admin_or_above = AdminOrAboveChecker()
@@ -44,17 +47,31 @@ async def get_mail_settings(
 @router.post("/mail", response_model=MailConfigResponse)
 @router.post("/mail/", response_model=MailConfigResponse, include_in_schema=False)
 async def update_mail_settings(
+    request: Request,
     payload: MailConfigPayload,
-    current_user: User = Depends(_admin_or_above)
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
 ):
-    return email_service.save_mail_config(payload.model_dump())
+    cfg = email_service.save_mail_config(payload.model_dump())
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="MAIL_SETTINGS_UPDATED",
+        entity_affected="Settings",
+        details={"smtp_host": cfg.get("smtp_host"), "smtp_port": cfg.get("smtp_port"), "smtp_user": cfg.get("smtp_user")},
+        ip_address=ip_addr,
+    )
+    return cfg
 
 
 @router.post("/mail/test")
 @router.post("/mail/test/", include_in_schema=False)
 async def send_test_email(
+    request: Request,
     payload: TestMailPayload,
-    current_user: User = Depends(_admin_or_above)
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
 ):
     html_content = f"""
     <html>
@@ -73,6 +90,15 @@ async def send_test_email(
             subject="[SAMPAT] SMTP Configuration Test",
             html_content=html_content,
             text_content="SAMPAT — SMTP Test Successful. Your outgoing mail server is correctly configured."
+        )
+        ip_addr = request.client.host if request.client else None
+        await audit.record(
+            db,
+            user_id=current_user.id,
+            action="TEST_EMAIL_SENT",
+            entity_affected="Settings",
+            details={"recipient_email": payload.recipient_email},
+            ip_address=ip_addr,
         )
         return {"status": "success", "message": f"Test email sent successfully to {payload.recipient_email}"}
     except Exception as e:

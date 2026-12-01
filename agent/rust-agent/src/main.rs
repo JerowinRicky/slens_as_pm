@@ -306,6 +306,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut screenshot_enabled = cfg.capture_screenshots;
     let mut screenshot_interval = cfg.screenshot_interval_seconds;
     let mut idle_threshold = cfg.idle_threshold_seconds;
+    let mut track_input = cfg.track_input_activity;
+    let mut tracked_apps = cfg.keyboard_tracked_apps.clone();
+    let mut track_mouse = cfg.track_mouse_movement;
+    let mut detect_jiggler = cfg.detect_mouse_jiggler;
 
     match api_client.fetch_policy().await {
         Ok(policy) => {
@@ -313,6 +317,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
             screenshot_enabled = policy["capture_screenshots"].as_bool().unwrap_or(screenshot_enabled);
             screenshot_interval = policy["screenshot_interval_minutes"].as_u64().unwrap_or(10) * 60;
             idle_threshold = policy["idle_threshold_seconds"].as_u64().unwrap_or(idle_threshold);
+            track_input = policy["track_input_activity"].as_bool().unwrap_or(track_input);
+            if let Some(arr) = policy["keyboard_tracked_apps"].as_array() {
+                tracked_apps = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+            }
+            track_mouse = policy["track_mouse_movement"].as_bool().unwrap_or(track_mouse);
+            detect_jiggler = policy["detect_mouse_jiggler"].as_bool().unwrap_or(detect_jiggler);
         }
         Err(e) => warn!("Could not fetch policy (using defaults): {}", e),
     }
@@ -320,6 +330,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let live_capture_screenshots = Arc::new(AtomicBool::new(screenshot_enabled));
     let live_screenshot_interval = Arc::new(AtomicU64::new(screenshot_interval));
     let live_idle_threshold = Arc::new(AtomicU64::new(idle_threshold));
+    let live_track_input_activity = Arc::new(AtomicBool::new(track_input));
+    let live_keyboard_tracked_apps = Arc::new(std::sync::RwLock::new(tracked_apps));
+    let live_track_mouse_movement = Arc::new(AtomicBool::new(track_mouse));
+    let live_detect_mouse_jiggler = Arc::new(AtomicBool::new(detect_jiggler));
 
     // 6. Launch background tasks
 
@@ -328,6 +342,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let cap_ref = live_capture_screenshots.clone();
     let int_ref = live_screenshot_interval.clone();
     let idle_ref = live_idle_threshold.clone();
+    let input_ref = live_track_input_activity.clone();
+    let apps_ref = live_keyboard_tracked_apps.clone();
+    let mouse_ref = live_track_mouse_movement.clone();
+    let jiggler_ref = live_detect_mouse_jiggler.clone();
     tokio::spawn(async move {
         loop {
             sleep(Duration::from_secs(60)).await;
@@ -340,6 +358,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     let old_cap = cap_ref.swap(new_cap, Ordering::Relaxed);
                     let old_int = int_ref.swap(new_int, Ordering::Relaxed);
                     let old_idle = idle_ref.swap(new_idle, Ordering::Relaxed);
+
+                    if let Some(new_input) = policy["track_input_activity"].as_bool() {
+                        input_ref.store(new_input, Ordering::Relaxed);
+                    }
+                    if let Some(arr) = policy["keyboard_tracked_apps"].as_array() {
+                        let new_apps: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+                        if let Ok(mut guard) = apps_ref.write() {
+                            *guard = new_apps;
+                        }
+                    }
+                    if let Some(new_mouse) = policy["track_mouse_movement"].as_bool() {
+                        mouse_ref.store(new_mouse, Ordering::Relaxed);
+                    }
+                    if let Some(new_jiggler) = policy["detect_mouse_jiggler"].as_bool() {
+                        jiggler_ref.store(new_jiggler, Ordering::Relaxed);
+                    }
 
                     if old_cap != new_cap || old_int != new_int || old_idle != new_idle {
                         info!("Policy updated dynamically from backend: screenshots={}, interval={}s, idle={}s", new_cap, new_int, new_idle);
@@ -417,6 +451,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         live_idle_threshold,
         live_capture_screenshots,
         live_screenshot_interval,
+        live_track_input_activity,
+        live_keyboard_tracked_apps,
+        live_track_mouse_movement,
+        live_detect_mouse_jiggler,
+        cfg.update_interval_seconds,
     ).await;
 
     Ok(())
