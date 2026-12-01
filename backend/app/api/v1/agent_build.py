@@ -1,5 +1,6 @@
 import os
 import json
+import html
 import zipfile
 import uuid
 from datetime import datetime, timezone
@@ -104,9 +105,16 @@ class AgentBuildResponse(BaseModel):
     build_log: Optional[str] = None
 
 
+class MailRecipient(BaseModel):
+    email: EmailStr
+    name: Optional[str] = "Team Member"
+
+
 class SendAgentMailRequest(BaseModel):
     build_id: str
-    recipient_email: str
+    recipients: Optional[List[MailRecipient]] = None
+    recipient_emails: Optional[List[EmailStr]] = None
+    recipient_email: Optional[EmailStr] = None
     recipient_name: Optional[str] = "Team Member"
     custom_message: Optional[str] = None
 
@@ -189,9 +197,9 @@ async def package_agent(
     # Generate install script (install.bat)
     install_bat = f"""@echo off
 setlocal enabledelayedexpansion
-title Bizmarg SLens Monitoring Agent - Installer
+title SAMPAT Monitoring Agent - Installer
 echo ========================================================
-echo   Bizmarg SLens Monitoring Agent - One-Click Installer
+echo   SAMPAT Monitoring Agent - One-Click Installer
 echo   Organization: {org.name}
 echo ========================================================
 echo.
@@ -208,7 +216,7 @@ echo [*] Checking source files...
 if not exist "%~dp0emp-agent.exe" (
     echo [ERROR] emp-agent.exe not found in installer folder!
     echo App not installed.
-    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: emp-agent.exe not found in installer directory.`n`nApp not installed.', 'Bizmarg SLens Agent - Installation Error', 'OK', 'Error')" 2>nul
+    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: emp-agent.exe not found in installer directory.`n`nApp not installed.', 'SAMPAT Agent - Installation Error', 'OK', 'Error')" 2>nul
     pause
     exit /b 1
 )
@@ -221,7 +229,7 @@ mkdir "C:\\Program Files\\EMPAgent" >nul 2>&1
 if not exist "C:\\Program Files\\EMPAgent" (
     echo [ERROR] Failed to create C:\\Program Files\\EMPAgent!
     echo App not installed.
-    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: Could not create C:\\Program Files\\EMPAgent.`n`nApp not installed.', 'Bizmarg SLens Agent - Installation Error', 'OK', 'Error')" 2>nul
+    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: Could not create C:\\Program Files\\EMPAgent.`n`nApp not installed.', 'SAMPAT Agent - Installation Error', 'OK', 'Error')" 2>nul
     pause
     exit /b 1
 )
@@ -230,7 +238,7 @@ mkdir "C:\\ProgramData\\EMPAgent" >nul 2>&1
 if not exist "C:\\ProgramData\\EMPAgent" (
     echo [ERROR] Failed to create C:\\ProgramData\\EMPAgent!
     echo App not installed.
-    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: Could not create C:\\ProgramData\\EMPAgent.`n`nApp not installed.', 'Bizmarg SLens Agent - Installation Error', 'OK', 'Error')" 2>nul
+    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: Could not create C:\\ProgramData\\EMPAgent.`n`nApp not installed.', 'SAMPAT Agent - Installation Error', 'OK', 'Error')" 2>nul
     pause
     exit /b 1
 )
@@ -240,7 +248,7 @@ copy /y "%~dp0emp-agent.exe" "C:\\Program Files\\EMPAgent\\emp-agent.exe" >nul
 if not exist "C:\\Program Files\\EMPAgent\\emp-agent.exe" (
     echo [ERROR] Failed to copy emp-agent.exe to C:\\Program Files\\EMPAgent!
     echo App not installed.
-    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: Could not copy emp-agent.exe to C:\\Program Files\\EMPAgent.`n`nApp not installed.', 'Bizmarg SLens Agent - Installation Error', 'OK', 'Error')" 2>nul
+    powershell -Command "[System.Windows.Forms.MessageBox]::Show('Installation failed: Could not copy emp-agent.exe to C:\\Program Files\\EMPAgent.`n`nApp not installed.', 'SAMPAT Agent - Installation Error', 'OK', 'Error')" 2>nul
     pause
     exit /b 1
 )
@@ -261,14 +269,14 @@ echo [*] Registering Windows startup entries...
 reg add "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "EMPAgent" /t REG_SZ /d "\"C:\\Program Files\\EMPAgent\\emp-agent.exe\"" /f >nul 2>&1
 reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v "EMPAgent" /t REG_SZ /d "\"C:\\Program Files\\EMPAgent\\emp-agent.exe\"" /f >nul 2>&1
 
-echo [*] Launching Bizmarg SLens Agent...
+echo [*] Launching SAMPAT Agent...
 start "" "C:\\Program Files\\EMPAgent\\emp-agent.exe"
 
 timeout /t 2 >nul
 
 echo.
 echo ========================================================
-echo   [SUCCESS] Bizmarg SLens Agent Installed Successfully!
+echo   [SUCCESS] SAMPAT Agent Installed Successfully!
 echo ========================================================
 echo   - Binary:  C:\\Program Files\\EMPAgent\\emp-agent.exe
 echo   - Data:    C:\\ProgramData\\EMPAgent\\
@@ -278,16 +286,16 @@ echo   The device will appear on the management console under Pending devices.
 echo ========================================================
 echo.
 
-powershell -Command "[System.Windows.Forms.MessageBox]::Show('Bizmarg SLens Monitoring Agent was successfully installed and started in the background.`n`nOrganization: {org.name}`nServer: {clean_backend_url}', 'Bizmarg SLens Agent - Installation Successful', 'OK', 'Information')" 2>nul
+powershell -Command "[System.Windows.Forms.MessageBox]::Show('SAMPAT Monitoring Agent was successfully installed and started in the background.`n`nOrganization: {org.name}`nServer: {clean_backend_url}', 'SAMPAT Agent - Installation Successful', 'OK', 'Information')" 2>nul
 
 timeout /t 5 >nul
 """
 
     # Generate uninstall script (uninstall.bat)
     uninstall_bat = """@echo off
-title Bizmarg SLens Monitoring Agent - Uninstaller
+title SAMPAT Monitoring Agent - Uninstaller
 echo ========================================================
-echo   Bizmarg SLens Monitoring Agent - Uninstaller
+echo   SAMPAT Monitoring Agent - Uninstaller
 echo ========================================================
 echo.
 net session >nul 2>&1
@@ -309,12 +317,12 @@ rd /s /q "C:\\ProgramData\\EMPAgent" 2>nul
 
 echo.
 echo [OK] Agent has been completely removed.
-powershell -Command "[System.Windows.Forms.MessageBox]::Show('Bizmarg SLens Monitoring Agent has been completely uninstalled.', 'Bizmarg SLens Agent - Uninstalled', 'OK', 'Information')" 2>nul
+powershell -Command "[System.Windows.Forms.MessageBox]::Show('SAMPAT Monitoring Agent has been completely uninstalled.', 'SAMPAT Agent - Uninstalled', 'OK', 'Information')" 2>nul
 timeout /t 3 >nul
 """
 
     # Generate README.txt
-    readme_txt = f"""BIZMARG SLENS MONITORING AGENT
+    readme_txt = f"""SAMPAT MONITORING AGENT
 ========================================================
 Organization: {org.name}
 Generated:    {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}
@@ -552,6 +560,7 @@ async def download_agent_package(build_id: str):
 
 @router.get("/download-exe/{build_id}")
 @router.get("/download-exe/{build_id}/", include_in_schema=False)
+@router.get("/download-exe/{build_id}/emp-agent.exe", include_in_schema=False)
 async def download_agent_exe(build_id: str):
     build_dir = os.path.join(AGENT_STORAGE_DIR, build_id)
     if not os.path.isdir(build_dir):
@@ -570,12 +579,38 @@ async def download_agent_exe(build_id: str):
                 break
 
     if not os.path.exists(exe_path):
+        release_exe = os.path.join(RUST_AGENT_DIR, "target", "release", "emp-agent.exe")
+        if os.path.exists(release_exe):
+            exe_path = release_exe
+        else:
+            fallback_exe = find_agent_binary("emp-agent.exe", "release")
+            if fallback_exe and os.path.exists(fallback_exe):
+                exe_path = fallback_exe
+
+    if not os.path.exists(exe_path):
         raise HTTPException(status_code=404, detail="Standalone emp-agent.exe not found")
 
     return FileResponse(
         path=exe_path,
-        media_type="application/vnd.microsoft.portable-executable",
+        media_type="application/octet-stream",
         filename="emp-agent.exe",
+        headers={"Content-Disposition": 'attachment; filename="emp-agent.exe"'},
+    )
+
+
+@router.get("/emp-agent.exe", include_in_schema=False)
+async def download_release_agent_exe():
+    release_exe = os.path.join(RUST_AGENT_DIR, "target", "release", "emp-agent.exe")
+    if not os.path.exists(release_exe):
+        release_exe = find_agent_binary("emp-agent.exe", "release") or ""
+    if not release_exe or not os.path.exists(release_exe):
+        raise HTTPException(status_code=404, detail="Standalone emp-agent.exe not found")
+
+    return FileResponse(
+        path=release_exe,
+        media_type="application/octet-stream",
+        filename="emp-agent.exe",
+        headers={"Content-Disposition": 'attachment; filename="emp-agent.exe"'},
     )
 
 
@@ -590,81 +625,180 @@ async def send_agent_mail(
     if not os.path.isdir(build_dir):
         raise HTTPException(status_code=404, detail="Build package not found. Please package the agent first.")
 
+    # Ensure standalone emp-agent.exe is ready to download
+    exe_path = os.path.join(build_dir, "emp-agent.exe")
+    if not os.path.exists(exe_path):
+        for f in os.listdir(build_dir):
+            if f.endswith(".zip"):
+                zip_path = os.path.join(build_dir, f)
+                with zipfile.ZipFile(zip_path, "r") as zf:
+                    if "emp-agent.exe" in zf.namelist():
+                        zf.extract("emp-agent.exe", build_dir)
+                        exe_path = os.path.join(build_dir, "emp-agent.exe")
+                break
+    if not os.path.exists(exe_path):
+        release_exe = os.path.join(RUST_AGENT_DIR, "target", "release", "emp-agent.exe")
+        if os.path.exists(release_exe):
+            exe_path = release_exe
+        else:
+            fallback_exe = find_agent_binary("emp-agent.exe", "release")
+            if fallback_exe and os.path.exists(fallback_exe):
+                exe_path = fallback_exe
+    if not os.path.exists(exe_path):
+        raise HTTPException(status_code=404, detail="Standalone emp-agent.exe not found for this build.")
+
+    # Normalize & deduplicate recipients (supports multiple + backwards-compatible single recipient)
+    normalized_recipients: list[tuple[str, str]] = []
+    seen_emails: set[str] = set()
+
+    def _add_recipient(email_val: Optional[str], name_val: Optional[str] = None):
+        if not email_val:
+            return
+        cleaned_email = str(email_val).strip()
+        key = cleaned_email.lower()
+        if not cleaned_email or key in seen_emails:
+            return
+        seen_emails.add(key)
+        cleaned_name = (name_val or "").strip() or "Team Member"
+        normalized_recipients.append((cleaned_email, cleaned_name))
+
+    for rec in (payload.recipients or []):
+        _add_recipient(rec.email, rec.name)
+    for email_item in (payload.recipient_emails or []):
+        _add_recipient(email_item, "Team Member")
+    if payload.recipient_email:
+        _add_recipient(payload.recipient_email, payload.recipient_name)
+
+    if not normalized_recipients:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please provide at least one valid recipient email address."
+        )
+
     meta_file = os.path.join(build_dir, "metadata.json")
     org_name = "Your Organization"
-    filename = "emp-agent.zip"
+    configured_backend = ""
     if os.path.exists(meta_file):
         try:
             with open(meta_file, "r", encoding="utf-8") as f:
                 meta = json.load(f)
                 org_name = meta.get("organization_name", org_name)
-                filename = meta.get("filename", filename)
+                configured_backend = (meta.get("config", {}).get("backend_url") or "").rstrip("/")
         except Exception:
             pass
 
     base_url = str(request.base_url).rstrip("/")
-    download_link = f"{base_url}/api/v1/agent-build/download/{payload.build_id}"
+    if (
+        configured_backend
+        and ("localhost" in base_url or "127.0.0.1" in base_url)
+        and ("localhost" not in configured_backend and "127.0.0.1" not in configured_backend)
+    ):
+        base_url = configured_backend
+
+    download_link = f"{base_url}/api/v1/agent-build/download-exe/{payload.build_id}/emp-agent.exe"
+    safe_org_name = html.escape(org_name)
 
     custom_note = ""
     if payload.custom_message:
+        safe_custom_message = html.escape(payload.custom_message).replace("\n", "<br>")
         custom_note = f"""
-        <div style="background-color: #f1f5f9; padding: 12px 16px; border-left: 4px solid #13368A; margin: 16px 0; border-radius: 4px;">
-            <p style="margin: 0; font-size: 13px; color: #334155;"><strong>Message from Administrator:</strong></p>
-            <p style="margin: 6px 0 0 0; font-size: 13px; color: #475569;">{payload.custom_message}</p>
+        <div style="background-color: #F8FAFC; padding: 12px 16px; border-left: 4px solid #2563EB; margin: 16px 0; border-radius: 4px;">
+            <p style="margin: 0; font-size: 13px; color: #0F172A;"><strong>Message from Administrator:</strong></p>
+            <p style="margin: 6px 0 0 0; font-size: 13px; color: #475569;">{safe_custom_message}</p>
         </div>
         """
 
-    html_content = f"""
-    <html>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 24px; margin: 0;">
-        <div style="max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 32px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-          <div style="text-align: center; margin-bottom: 24px;">
-            <h1 style="color: #13368A; margin: 0; font-size: 22px; font-weight: 700;">Bizmarg SLens</h1>
-            <p style="color: #64748b; margin: 4px 0 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em;">Endpoint Agent Setup Invitation</p>
-          </div>
+    sent_to: list[str] = []
+    failed: list[dict[str, str]] = []
 
-          <p style="font-size: 14px; color: #334155; line-height: 1.6;">Hello <strong>{payload.recipient_name}</strong>,</p>
-          <p style="font-size: 14px; color: #334155; line-height: 1.6;">
-            You have been invited to set up the <strong>Bizmarg SLens Endpoint Agent</strong> for <strong>{org_name}</strong>.
-          </p>
+    for rec_email, rec_name in normalized_recipients:
+        safe_rec_name = html.escape(rec_name)
+        html_content = f"""
+        <html>
+          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #F8FAFC; padding: 24px; margin: 0;">
+            <div style="max-width: 580px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 32px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+              <div style="text-align: center; margin-bottom: 24px;">
+                <h1 style="color: #0F172A; margin: 0; font-size: 22px; font-weight: 700;">SAMPAT</h1>
+                <p style="color: #64748B; margin: 4px 0 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em;">Endpoint Agent Setup Invitation</p>
+              </div>
 
-          {custom_note}
+              <p style="font-size: 14px; color: #334155; line-height: 1.6;">Hello <strong>{safe_rec_name}</strong>,</p>
+              <p style="font-size: 14px; color: #334155; line-height: 1.6;">
+                You have been invited to install the <strong>SAMPAT Endpoint Agent</strong> (<strong>emp-agent.exe</strong>) for <strong>{safe_org_name}</strong>.
+              </p>
 
-          <div style="text-align: center; margin: 28px 0;">
-            <a href="{download_link}" style="background-color: #13368A; color: #ffffff; padding: 12px 28px; text-decoration: none; font-size: 14px; font-weight: 600; border-radius: 6px; display: inline-block;">
-              Download Agent Installer
-            </a>
-          </div>
+              {custom_note}
 
-          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px; margin: 24px 0;">
-            <h3 style="color: #1e293b; font-size: 13px; margin: 0 0 8px 0; text-transform: uppercase;">Quick Installation Steps:</h3>
-            <ol style="margin: 0; padding-left: 20px; font-size: 13px; color: #475569; line-height: 1.6;">
-              <li>Download the ZIP archive using the button above.</li>
-              <li>Extract the contents to a folder on your computer.</li>
-              <li>Right-click on <strong>install.bat</strong> and select <strong>"Run as administrator"</strong>.</li>
-              <li>The agent will automatically configure and run in the background.</li>
-            </ol>
-          </div>
+              <div style="text-align: center; margin: 28px 0;">
+                <a href="{download_link}" style="background-color: #2563EB; color: #FFFFFF; padding: 12px 28px; text-decoration: none; font-size: 14px; font-weight: 600; border-radius: 6px; display: inline-block;">
+                  Download emp-agent.exe
+                </a>
+              </div>
 
-          <p style="font-size: 12px; color: #94a3b8; text-align: center; margin-top: 24px;">
-            If the button doesn't work, copy and paste this link into your browser:<br>
-            <a href="{download_link}" style="color: #13368A; word-break: break-all;">{download_link}</a>
-          </p>
-        </div>
-      </body>
-    </html>
-    """
+              <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 16px; margin: 24px 0;">
+                <h3 style="color: #0F172A; font-size: 13px; margin: 0 0 8px 0; text-transform: uppercase;">Quick Installation Steps:</h3>
+                <ol style="margin: 0; padding-left: 20px; font-size: 13px; color: #475569; line-height: 1.6;">
+                  <li>Click <strong>Download emp-agent.exe</strong> above to download the installer executable.</li>
+                  <li>Right-click <strong>emp-agent.exe</strong> and select <strong>"Run as administrator"</strong> (or double-click to launch).</li>
+                  <li>The agent is pre-configured and will automatically install and run in the background.</li>
+                </ol>
+              </div>
 
-    try:
-        email_service.send_email(
-            to_email=payload.recipient_email,
-            subject=f"[Action Required] Set up Bizmarg SLens Agent for {org_name}",
-            html_content=html_content,
-            text_content=f"Hello {payload.recipient_name},\n\nPlease download and install the Bizmarg SLens Agent for {org_name}:\n{download_link}\n\n1. Extract the ZIP archive.\n2. Right-click install.bat and select 'Run as administrator'."
+              <p style="font-size: 12px; color: #94A3B8; text-align: center; margin-top: 24px;">
+                If the button doesn't work, copy and paste this direct download link into your browser:<br>
+                <a href="{download_link}" style="color: #2563EB; word-break: break-all;">{download_link}</a>
+              </p>
+            </div>
+          </body>
+        </html>
+        """
+
+        text_content = (
+            f"Hello {rec_name},\n\n"
+            f"Please download and run emp-agent.exe for {org_name}:\n"
+            f"{download_link}\n\n"
+            f"1. Click the link above to download emp-agent.exe.\n"
+            f"2. Right-click emp-agent.exe and select 'Run as administrator'.\n"
+            f"3. The agent will automatically configure and run in the background."
         )
-        return {"status": "success", "message": f"Setup email successfully sent to {payload.recipient_email}"}
-    except Exception as e:
+        if payload.custom_message:
+            text_content += f"\n\nMessage from Administrator:\n{payload.custom_message}"
+
+        try:
+            await asyncio.to_thread(
+                email_service.send_email,
+                to_email=rec_email,
+                subject=f"[Action Required] Download SAMPAT Agent (emp-agent.exe) for {org_name}",
+                html_content=html_content,
+                text_content=text_content,
+            )
+            sent_to.append(rec_email)
+        except Exception as e:
+            failed.append({"email": rec_email, "error": str(e)})
+
+    if not sent_to:
+        first_err = failed[0]["error"] if failed else "Unknown mail error"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to send email: {str(e)}. Please check your SMTP settings in Settings > Mail Config."
+            detail=f"Failed to send email: {first_err}. Please check your SMTP settings in Settings > Mail Config."
         )
+
+    if failed:
+        failed_str = ", ".join(f["email"] for f in failed)
+        return {
+            "status": "partial",
+            "message": f"Sent emp-agent.exe link to {len(sent_to)} recipient(s), failed for {len(failed)} ({failed_str}).",
+            "sent_to": sent_to,
+            "failed": failed,
+        }
+
+    return {
+        "status": "success",
+        "message": (
+            f"Setup email with emp-agent.exe link sent to {sent_to[0]}"
+            if len(sent_to) == 1
+            else f"Setup email with emp-agent.exe link sent to {len(sent_to)} recipients ({', '.join(sent_to)})"
+        ),
+        "sent_to": sent_to,
+        "failed": [],
+    }

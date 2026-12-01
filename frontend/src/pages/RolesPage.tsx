@@ -157,11 +157,8 @@ export default function RolesPage() {
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
-          <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em', mb: 0.25 }}>
+          <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em' }}>
             Role Management
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.78rem' }}>
-            Define custom roles with granular permission sets for your organization.
           </Typography>
         </Box>
         <Button

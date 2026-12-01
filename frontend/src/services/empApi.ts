@@ -29,9 +29,37 @@ export interface User {
   role: string;              // 'SuperAdmin' | 'Admin' | 'Employee'
   is_active: boolean;
   organization_id: string;
+  organization_name?: string | null;
   team_id?: string | null;
+  team_name?: string | null;
   custom_role_id?: string | null;
+  custom_role_name?: string | null;
   permissions?: Partial<RolePermissions>;
+  created_at?: string;
+}
+
+export interface UserSession {
+  id: string;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  login_time: string;
+  logout_time?: string | null;
+}
+
+export interface ProfileUpdatePayload {
+  first_name: string;
+  last_name: string;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+export interface ResetPasswordPayload {
+  email: string;
+  code: string;
+  new_password: string;
 }
 
 export interface CustomRole {
@@ -444,6 +472,21 @@ export const logout = (refresh_token: string) =>
 export const getMe = (): Promise<AxiosResponse<User>> =>
   api.get<User>('/auth/me');
 
+export const updateProfile = (data: ProfileUpdatePayload): Promise<AxiosResponse<User>> =>
+  api.patch<User>('/auth/me', data);
+
+export const changePassword = (data: ChangePasswordPayload): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.post<{ status: string; message: string }>('/auth/change-password', data);
+
+export const getMySessions = (): Promise<AxiosResponse<UserSession[]>> =>
+  api.get<UserSession[]>('/auth/sessions');
+
+export const forgotPassword = (email: string): Promise<AxiosResponse<{ status: string; message: string; expires_in_seconds: number }>> =>
+  api.post<{ status: string; message: string; expires_in_seconds: number }>('/auth/forgot-password', { email });
+
+export const resetPassword = (data: ResetPasswordPayload): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.post<{ status: string; message: string }>('/auth/reset-password', data);
+
 // ─────────────────────────────────────────────
 // Organization APIs
 // ─────────────────────────────────────────────
@@ -717,11 +760,25 @@ export interface AgentBuildResult {
   };
 }
 
+export interface MailRecipientPayload {
+  email: string;
+  name?: string;
+}
+
 export interface SendAgentMailPayload {
   build_id: string;
-  recipient_email: string;
+  recipients?: MailRecipientPayload[];
+  recipient_emails?: string[];
+  recipient_email?: string;
   recipient_name?: string;
   custom_message?: string;
+}
+
+export interface SendAgentMailResponse {
+  status: string;
+  message: string;
+  sent_to?: string[];
+  failed?: { email: string; error: string }[];
 }
 
 export const getMailSettings = (): Promise<AxiosResponse<MailConfig>> =>
@@ -742,7 +799,7 @@ export const getAgentBuildHistory = (orgId?: string): Promise<AxiosResponse<Agen
 export const getLatestAgentBuild = (orgId?: string): Promise<AxiosResponse<AgentBuildResult | null>> =>
   api.get<AgentBuildResult | null>(`/agent-build/latest${orgId ? `?org_id=${orgId}` : ''}`);
 
-export const sendAgentMail = (data: SendAgentMailPayload): Promise<AxiosResponse<{ status: string; message: string }>> =>
-  api.post<{ status: string; message: string }>('/agent-build/send-mail', data);
+export const sendAgentMail = (data: SendAgentMailPayload): Promise<AxiosResponse<SendAgentMailResponse>> =>
+  api.post<SendAgentMailResponse>('/agent-build/send-mail', data);
 
 

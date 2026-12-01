@@ -105,8 +105,8 @@ mod windows {
 
         // Ask for confirmation
         let answer = message_box(
-            "Bizmarg SLens Agent - Uninstaller",
-            "Are you sure you want to uninstall Bizmarg SLens Agent?\n\nThis will terminate the running agent, remove all data and logs, and clean up Windows startup registration.",
+            "SAMPAT Agent - Uninstaller",
+            "Are you sure you want to uninstall SAMPAT Agent?\n\nThis will terminate the running agent, remove all data and logs, and clean up Windows startup registration.",
             MB_YESNO | MB_ICONQUESTION,
         );
 
@@ -181,8 +181,8 @@ mod windows {
 
         // ── 4. Success message ─────────────────────────────────────────────
         message_box(
-            "Bizmarg SLens Agent - Uninstaller",
-            "Bizmarg SLens Agent has been uninstalled successfully.\n\nAll running agent processes, data files, and startup entries have been removed.",
+            "SAMPAT Agent - Uninstaller",
+            "SAMPAT Agent has been uninstalled successfully.\n\nAll running agent processes, data files, and startup entries have been removed.",
             MB_ICONINFORMATION,
         );
     }

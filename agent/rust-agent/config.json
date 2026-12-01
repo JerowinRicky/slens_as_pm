@@ -1,5 +1,5 @@
 {
-  "backend_url": "http://192.168.1.108:8000",
+  "backend_url": "http://192.168.1.176:8000",
   "enrollment_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIyYWJiOGVlMC1hYWQ1LTQ4MGYtYTFjYy02ZjA1ZDY3Y2EzYTQiLCJwdXJwb3NlIjoiYWdlbnRfZW5yb2xsbWVudCJ9.PC_tQpZIXXWa7l9fHi2oC9QKZYlTn21Lmxdke775vFo",
   "mac_address": "",
   "update_interval_seconds": 60,

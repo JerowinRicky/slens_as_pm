@@ -28,7 +28,12 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', icon: <Dashboard fontSize="small" />, path: '/' },
   { label: 'Productivity', icon: <TrendingUp fontSize="small" />, path: '/productivity' },
   { label: 'Devices', icon: <Devices fontSize="small" />, path: '/devices' },
-  { label: 'Policies', icon: <Policy fontSize="small" />, path: '/policies' },
+  {
+    label: 'Policies',
+    icon: <Policy fontSize="small" />,
+    path: '/policies',
+    roles: ['SuperAdmin', 'Admin'],
+  },
   { label: 'Reports', icon: <Assessment fontSize="small" />, path: '/reports' },
   { label: 'Alerts', icon: <Warning fontSize="small" />, path: '/alerts' },
   {
@@ -115,60 +120,41 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         <Box
           sx={{
             display: 'flex',
+            flexDirection: 'column',
             alignItems: 'center',
-            gap: 1,
-            p: 1.5,
-            pb: 1,
-            minHeight: 52,
+            justifyContent: 'center',
+            gap: 0.4,
+            px: collapsed ? 1 : 1.5,
+            py: 1.5,
+            pb: 1.25,
+            minHeight: 54,
           }}
         >
-          {/* Seize Lens Icon */}
-          <Box
-            component="img"
-            src="/slens_icon.png"
-            alt="Seize Lens"
-            sx={{
-              width: 30,
-              height: 30,
-              objectFit: 'contain',
-              flexShrink: 0,
-              transform: collapsed ? 'rotate(180deg)' : 'rotate(0deg)',
-              transition: 'transform 0.3s ease',
-            }}
-          />
-
-          {!collapsed && (
-            <Box sx={{ minWidth: 0 }}>
-              <Typography
-                variant="body2"
-                sx={{
-                  fontWeight: 700,
-                  lineHeight: 1.1,
-                  color: '#0F172A',
-                  fontSize: '0.82rem',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                SAMPAT
-              </Typography>
-
-              {roleBadge && (
-                <Typography
-                  variant="caption"
-                  sx={{
-                    fontSize: '0.62rem',
-                    color: roleBadge.color,
-                    display: 'block',
-                    lineHeight: 1,
-                    fontWeight: 700,
-                  }}
-                >
-                  {roleBadge.label}
-                </Typography>
-              )}
-            </Box>
+          {collapsed ? (
+            <Box
+              component="img"
+              src="/logo.svg"
+              alt="SAMPAT"
+              sx={{
+                width: 30,
+                height: 30,
+                objectFit: 'contain',
+                flexShrink: 0,
+              }}
+            />
+          ) : (
+            <Box
+              component="img"
+              src="/full_logo.svg"
+              alt="SAMPAT"
+              sx={{
+                height: 30,
+                width: 'auto',
+                maxWidth: 150,
+                objectFit: 'contain',
+                display: 'block',
+              }}
+            />
           )}
         </Box>
 
@@ -217,16 +203,86 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {/* Footer */}
         <Divider sx={{ borderColor: '#E2E8F0' }} />
         <Box sx={{ p: 0.75 }}>
-          {!collapsed && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 0.75, mb: 0.5 }}>
+          {collapsed ? (
+            <Box sx={{ display: 'flex', justifyContent: 'center', mb: 0.5 }}>
+              <Tooltip title="My Profile" placement="right">
+                <Avatar
+                  component={Link}
+                  to="/profile"
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    fontSize: '0.7rem',
+                    bgcolor: '#2563EB',
+                    color: '#fff',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    outline: location.pathname === '/profile' ? '2px solid #93C5FD' : 'none',
+                  }}
+                >
+                  {user?.first_name?.[0]}{user?.last_name?.[0]}
+                </Avatar>
+              </Tooltip>
+            </Box>
+          ) : (
+            <Box
+              component={Link}
+              to="/profile"
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 1,
+                p: 0.75,
+                mb: 0.5,
+                borderRadius: '10px',
+                textDecoration: 'none',
+                bgcolor: location.pathname === '/profile' ? '#EFF6FF' : 'transparent',
+                border: location.pathname === '/profile' ? '1px solid #DBEAFE' : '1px solid transparent',
+                transition: 'background 0.15s ease',
+                '&:hover': { bgcolor: location.pathname === '/profile' ? '#EFF6FF' : '#F8FAFC' },
+              }}
+            >
               <Avatar sx={{ width: 28, height: 28, fontSize: '0.7rem', bgcolor: '#2563EB', color: '#fff', fontWeight: 700 }}>
                 {user?.first_name?.[0]}{user?.last_name?.[0]}
               </Avatar>
-              <Box sx={{ overflow: 'hidden', flex: 1 }}>
-                <Typography variant="body2" sx={{ fontWeight: 600, lineHeight: 1.1, whiteSpace: 'nowrap', color: '#0F172A', fontSize: '0.72rem' }}>
-                  {user?.first_name} {user?.last_name}
-                </Typography>
-                <Typography variant="caption" sx={{ whiteSpace: 'nowrap', color: '#64748B', fontSize: '0.62rem', display: 'block' }}>
+              <Box sx={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, minWidth: 0 }}>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      color: '#0F172A',
+                      fontSize: '0.72rem',
+                    }}
+                  >
+                    {user?.first_name} {user?.last_name}
+                  </Typography>
+                  {roleBadge && (
+                    <Box
+                      component="span"
+                      sx={{
+                        fontSize: '0.56rem',
+                        fontWeight: 600,
+                        lineHeight: 1.2,
+                        px: 0.6,
+                        py: 0.15,
+                        borderRadius: '9999px',
+                        bgcolor: `${roleBadge.color}14`,
+                        color: roleBadge.color,
+                        border: `1px solid ${roleBadge.color}30`,
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {roleBadge.label}
+                    </Box>
+                  )}
+                </Box>
+                <Typography variant="caption" sx={{ whiteSpace: 'nowrap', color: '#64748B', fontSize: '0.62rem', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', mt: 0.15 }}>
                   {user?.email}
                 </Typography>
               </Box>

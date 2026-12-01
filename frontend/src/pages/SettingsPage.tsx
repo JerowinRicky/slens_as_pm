@@ -108,9 +108,6 @@ export default function SettingsPage() {
           <SettingsIcon sx={{ fontSize: 28, color: '#2563EB' }} />
           System Settings
         </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Manage system configurations, outbound mail services, and integrations.
-        </Typography>
       </Box>
 
       {/* Tabs */}
@@ -131,11 +128,8 @@ export default function SettingsPage() {
           <Grid size={{ xs: 12, md: 8 }}>
             <Card>
               <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 0.5 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 2.5 }}>
                   Outbound SMTP Mail Server
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                  Configure your SMTP credentials to send automated employee agent invitations and alert notifications.
                 </Typography>
 
                 {saveSuccess && <Alert severity="success" sx={{ mb: 2 }}>{saveSuccess}</Alert>}
@@ -254,11 +248,8 @@ export default function SettingsPage() {
           <Grid size={{ xs: 12, md: 4 }}>
             <Card sx={{ height: '100%' }}>
               <CardContent sx={{ p: 3 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 0.5 }}>
+                <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 2 }}>
                   Test Outbound Email
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                  Verify that your SMTP connection, credentials, and firewall settings are properly configured.
                 </Typography>
 
                 {testSuccess && <Alert severity="success" sx={{ mb: 2 }}>{testSuccess}</Alert>}

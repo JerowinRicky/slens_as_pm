@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import {
   Box, Typography, Card, CardContent, Chip,
   TextField, Button, Switch, Slider,
@@ -18,6 +19,7 @@ import {
 } from '../services/empApi';
 import { FormFieldSkeleton, PolicyCardSkeleton } from '../components/Skeletons';
 import LoadingOverlay from '../components/LoadingOverlay';
+import { useAuth } from '../context/AuthContext';
 
 const DEFAULT_FORM = {
   name: '',
@@ -36,6 +38,7 @@ const DEFAULT_FORM = {
 };
 
 export default function PoliciesPage() {
+  const { isAdminOrAbove } = useAuth();
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({ ...DEFAULT_FORM });
@@ -67,6 +70,7 @@ export default function PoliciesPage() {
   };
 
   useEffect(() => {
+    if (!isAdminOrAbove) return;
     fetchPolicies();
     getDiscoveredActivities()
       .then((res) => {
@@ -76,7 +80,11 @@ export default function PoliciesPage() {
       .catch((err) => {
         console.warn('Could not load discovered client activities:', err);
       });
-  }, []);
+  }, [isAdminOrAbove]);
+
+  if (!isAdminOrAbove) {
+    return <Navigate to="/" replace />;
+  }
 
   const handleStartEdit = (p: Policy) => {
     setEditingPolicyId(p.id);

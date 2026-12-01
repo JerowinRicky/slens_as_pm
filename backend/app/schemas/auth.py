@@ -40,7 +40,9 @@ class UserResponse(BaseModel):
     organization_id: UUID
     organization_name: Optional[str] = None
     team_id: Optional[UUID]
+    team_name: Optional[str] = None
     custom_role_id: Optional[UUID]
+    custom_role_name: Optional[str] = None
     # Resolved permissions from custom role (merged in by service layer)
     permissions: Optional[Dict[str, bool]] = None
     created_at: datetime
@@ -50,6 +52,32 @@ class UserResponse(BaseModel):
 
 class UserDeactivate(BaseModel):
     is_active: bool = False
+
+class ProfileUpdateRequest(BaseModel):
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field(..., min_length=1, max_length=100)
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    code: str = Field(..., min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+class UserSessionResponse(BaseModel):
+    id: UUID
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    login_time: datetime
+    logout_time: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
 
 # ──────────────────────────────────────────────
 # Organization Schemas

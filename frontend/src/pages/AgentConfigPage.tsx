@@ -55,8 +55,8 @@ export default function AgentConfigPage() {
 
   // Email dialog state
   const [mailDialogOpen, setMailDialogOpen] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState('');
-  const [recipientName, setRecipientName] = useState('');
+  const [selectedRecipients, setSelectedRecipients] = useState<{ email: string; name?: string }[]>([]);
+  const [recipientInput, setRecipientInput] = useState('');
   const [customMessage, setCustomMessage] = useState('');
   const [sendingMail, setSendingMail] = useState(false);
   const [mailSuccess, setMailSuccess] = useState('');
@@ -189,6 +189,50 @@ export default function AgentConfigPage() {
     window.location.href = exeUrl;
   };
 
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  const parseRecipientsFromInput = (
+    raw: string,
+    existing: { email: string; name?: string }[]
+  ) => {
+    const tokens = raw
+      .split(/[\s,;]+/)
+      .map(t => t.trim())
+      .filter(Boolean);
+    const next = [...existing];
+    const seen = new Set(existing.map(r => r.email.toLowerCase()));
+    const invalid: string[] = [];
+
+    for (const token of tokens) {
+      if (!EMAIL_REGEX.test(token)) {
+        invalid.push(token);
+        continue;
+      }
+      const key = token.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const matchedUser = orgUsers.find(u => u.email.toLowerCase() === key);
+      next.push({
+        email: token,
+        name: matchedUser ? `${matchedUser.first_name} ${matchedUser.last_name}`.trim() : undefined,
+      });
+    }
+    return { next, invalid };
+  };
+
+  const handleAddRecipientInput = () => {
+    if (!recipientInput.trim()) return;
+    const { next, invalid } = parseRecipientsFromInput(recipientInput, selectedRecipients);
+    setSelectedRecipients(next);
+    if (invalid.length > 0) {
+      setRecipientInput(invalid.join(', '));
+      setMailError(`Invalid email address: ${invalid.join(', ')}`);
+    } else {
+      setRecipientInput('');
+      setMailError('');
+    }
+  };
+
   const openSendMailDialog = () => {
     setMailSuccess('');
     setMailError('');
@@ -197,7 +241,25 @@ export default function AgentConfigPage() {
 
   const handleSendMail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!buildResult || !recipientEmail) return;
+    if (!buildResult) return;
+
+    let finalRecipients = selectedRecipients;
+    if (recipientInput.trim()) {
+      const { next, invalid } = parseRecipientsFromInput(recipientInput, selectedRecipients);
+      finalRecipients = next;
+      setSelectedRecipients(next);
+      if (invalid.length > 0) {
+        setRecipientInput(invalid.join(', '));
+        setMailError(`Invalid email address: ${invalid.join(', ')}`);
+        return;
+      }
+      setRecipientInput('');
+    }
+
+    if (finalRecipients.length === 0) {
+      setMailError('Please select or add at least one recipient email.');
+      return;
+    }
 
     setSendingMail(true);
     setMailSuccess('');
@@ -206,18 +268,21 @@ export default function AgentConfigPage() {
     try {
       const res = await sendAgentMail({
         build_id: buildResult.build_id,
-        recipient_email: recipientEmail,
-        recipient_name: recipientName || 'Team Member',
+        recipients: finalRecipients,
         custom_message: customMessage || undefined,
       });
 
-      setMailSuccess(res.data.message || 'Email sent successfully!');
-      setTimeout(() => {
-        setMailDialogOpen(false);
-        setRecipientEmail('');
-        setRecipientName('');
-        setCustomMessage('');
-      }, 2000);
+      if (res.data.status === 'partial') {
+        setMailError(res.data.message);
+      } else {
+        setMailSuccess(res.data.message || 'Email sent successfully!');
+        setTimeout(() => {
+          setMailDialogOpen(false);
+          setSelectedRecipients([]);
+          setRecipientInput('');
+          setCustomMessage('');
+        }, 2000);
+      }
     } catch (err: any) {
       setMailError(err.response?.data?.detail || 'Failed to send email. Ensure Mail settings are configured in Settings.');
     } finally {
@@ -235,9 +300,6 @@ export default function AgentConfigPage() {
           <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
             <Build sx={{ fontSize: 26, color: '#2563EB' }} />
             Agent Configuration & Build
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Configure, generate, and distribute tailored Windows monitoring agent packages for your organization.
           </Typography>
         </Box>
         <Tooltip title="View past builds for this organization">
@@ -416,11 +478,8 @@ export default function AgentConfigPage() {
         <Grid size={{ xs: 12, md: 5 }}>
           <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <CardContent sx={{ p: 3, flex: 1 }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 1 }}>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', mb: 2.5 }}>
                 3. Build & Package Agent
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-                Generate a ready-to-run ZIP installer package bundled with tailored <code>config.json</code>, silent background agent binary, and one-click administrator setup scripts.
               </Typography>
 
               <Box sx={{ mb: 2.5, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
@@ -588,53 +647,83 @@ export default function AgentConfigPage() {
         </DialogTitle>
         <Box component="form" onSubmit={handleSendMail}>
           <DialogContent dividers>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              Send an email with the download link and one-click installation instructions directly to the team member.
-            </Typography>
-
             {mailSuccess && <Alert severity="success" sx={{ mb: 2 }}>{mailSuccess}</Alert>}
             {mailError && <Alert severity="error" sx={{ mb: 2 }}>{mailError}</Alert>}
 
             <Grid container spacing={2}>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <TextField
-                  label="Recipient Name"
-                  fullWidth
-                  placeholder="e.g. John Doe"
-                  value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
-                />
+              <Grid size={{ xs: 12 }}>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                  <TextField
+                    label="Add Recipient Email(s)"
+                    size="small"
+                    fullWidth
+                    placeholder="john.doe@company.com, jane.doe@company.com"
+                    helperText="Enter one or more comma-separated email addresses and press Enter or Add"
+                    value={recipientInput}
+                    onChange={(e) => setRecipientInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ',') {
+                        e.preventDefault();
+                        handleAddRecipientInput();
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={handleAddRecipientInput}
+                    disabled={!recipientInput.trim() || sendingMail}
+                    sx={{ height: 40, minWidth: 0, px: 1.75, flexShrink: 0 }}
+                  >
+                    Add
+                  </Button>
+                </Box>
               </Grid>
 
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <TextField
-                  label="Recipient Email"
-                  type="email"
-                  required
-                  fullWidth
-                  placeholder="john.doe@company.com"
-                  value={recipientEmail}
-                  onChange={(e) => setRecipientEmail(e.target.value)}
-                />
-              </Grid>
-
-              {orgUsers.length > 0 && (
+              {selectedRecipients.length > 0 && (
                 <Grid size={{ xs: 12 }}>
-                  <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mb: 0.5 }}>
-                    Quick Select from Organization Members:
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
-                    {orgUsers.slice(0, 8).map(u => (
+                  <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
+                    <Typography variant="caption" sx={{ color: '#0F172A', fontWeight: 600 }}>
+                      Selected Recipients ({selectedRecipients.length})
+                    </Typography>
+                    <Button
+                      size="small"
+                      onClick={() => setSelectedRecipients([])}
+                      disabled={sendingMail}
+                      sx={{ minWidth: 0, p: 0, fontSize: '0.72rem', textTransform: 'none' }}
+                    >
+                      Clear all
+                    </Button>
+                  </Box>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 0.75,
+                      p: 1.25,
+                      borderRadius: 1.5,
+                      border: '1px solid #E2E8F0',
+                      bgcolor: '#F8FAFC',
+                      maxHeight: 120,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {selectedRecipients.map((r) => (
                       <Chip
-                        key={u.id}
-                        label={`${u.first_name} ${u.last_name} (${u.email})`}
+                        key={r.email}
+                        label={r.name ? `${r.name} (${r.email})` : r.email}
                         size="small"
-                        clickable
-                        onClick={() => {
-                          setRecipientEmail(u.email);
-                          setRecipientName(`${u.first_name} ${u.last_name}`);
-                        }}
-                        sx={{ fontSize: '0.65rem' }}
+                        color="primary"
+                        variant="outlined"
+                        onDelete={
+                          sendingMail
+                            ? undefined
+                            : () =>
+                                setSelectedRecipients(prev =>
+                                  prev.filter(item => item.email.toLowerCase() !== r.email.toLowerCase())
+                                )
+                        }
+                        sx={{ fontSize: '0.72rem', bgcolor: '#FFFFFF' }}
                       />
                     ))}
                   </Box>
@@ -647,7 +736,7 @@ export default function AgentConfigPage() {
                   fullWidth
                   multiline
                   rows={2}
-                  placeholder="Add custom notes or instructions for the employee..."
+                  placeholder="Add custom notes or instructions for the employees..."
                   value={customMessage}
                   onChange={(e) => setCustomMessage(e.target.value)}
                 />
@@ -661,10 +750,14 @@ export default function AgentConfigPage() {
             <Button
               type="submit"
               variant="contained"
-              disabled={sendingMail || !recipientEmail}
+              disabled={sendingMail || (selectedRecipients.length === 0 && !recipientInput.trim())}
               startIcon={sendingMail ? <CircularProgress size={16} color="inherit" /> : <Send />}
             >
-              {sendingMail ? 'Sending...' : 'Send Setup Email'}
+              {sendingMail
+                ? 'Sending...'
+                : selectedRecipients.length > 1
+                ? `Send to ${selectedRecipients.length} Recipients`
+                : 'Send Setup Email'}
             </Button>
           </DialogActions>
         </Box>

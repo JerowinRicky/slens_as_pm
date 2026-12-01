@@ -37,7 +37,7 @@ def get_mail_config() -> Dict[str, Any]:
         "smtp_user": mail_cfg.get("smtp_user", ""),
         "has_password": bool(mail_cfg.get("smtp_password")),
         "sender_email": mail_cfg.get("sender_email", ""),
-        "sender_name": mail_cfg.get("sender_name", "Bizmarg SLens"),
+        "sender_name": mail_cfg.get("sender_name", "SAMPAT"),
     }
 
 
@@ -57,7 +57,7 @@ def save_mail_config(payload: Dict[str, Any]) -> Dict[str, Any]:
         "smtp_user": payload.get("smtp_user", "").strip(),
         "smtp_password": smtp_pass,
         "sender_email": payload.get("sender_email", "").strip(),
-        "sender_name": payload.get("sender_name", "Bizmarg SLens").strip(),
+        "sender_name": payload.get("sender_name", "SAMPAT").strip(),
     }
 
     all_settings["mail"] = new_mail
@@ -83,7 +83,7 @@ def send_email(
     user = mail_cfg.get("smtp_user", "")
     password = mail_cfg.get("smtp_password", "")
     sender_email = mail_cfg.get("sender_email") or user
-    sender_name = mail_cfg.get("sender_name", "Bizmarg SLens")
+    sender_name = mail_cfg.get("sender_name", "SAMPAT")
 
     msg = MIMEMultipart("alternative" if not attachment_path else "mixed")
     msg["Subject"] = subject

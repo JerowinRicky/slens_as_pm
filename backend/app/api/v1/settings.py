@@ -59,7 +59,7 @@ async def send_test_email(
     html_content = f"""
     <html>
       <body style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-        <h2 style="color: #13368A;">Bizmarg SLens — SMTP Test Successful</h2>
+        <h2 style="color: #13368A;">SAMPAT — SMTP Test Successful</h2>
         <p>Hello,</p>
         <p>This is a test notification confirming that your SMTP outgoing email server is correctly configured and working.</p>
         <hr style="border: 0; border-top: 1px solid #ddd; margin: 20px 0;">
@@ -70,9 +70,9 @@ async def send_test_email(
     try:
         email_service.send_email(
             to_email=payload.recipient_email,
-            subject="[Bizmarg SLens] SMTP Configuration Test",
+            subject="[SAMPAT] SMTP Configuration Test",
             html_content=html_content,
-            text_content="Bizmarg SLens — SMTP Test Successful. Your outgoing mail server is correctly configured."
+            text_content="SAMPAT — SMTP Test Successful. Your outgoing mail server is correctly configured."
         )
         return {"status": "success", "message": f"Test email sent successfully to {payload.recipient_email}"}
     except Exception as e:

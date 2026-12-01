@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     STORAGE_PATH: str = Field(default=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "storage"))
     
     # CORS Origins (comma separated list or JSON array)
-    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173", "https://ems-six-lilac.vercel.app", "https://slens.seizetechnologies.com"]
+    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173", "https://ems-six-lilac.vercel.app"]
 
     model_config = SettingsConfigDict(
         env_file=(

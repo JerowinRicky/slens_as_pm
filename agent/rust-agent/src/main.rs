@@ -469,13 +469,13 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
                     .status()?;
                 if !status.success() {
                     let msg = "Installation aborted: Administrator privileges are required.\n\nApp not installed.";
-                    show_message_box("Bizmarg SLens Agent - Installation Error", msg, true);
+                    show_message_box("SAMPAT Agent - Installation Error", msg, true);
                     return Err(msg.into());
                 }
                 return Ok(true); // Terminate non-elevated process
             } else {
                 let msg = format!("Installation failed: Could not create directory {}\nError: {}\n\nApp not installed.", install_dir.display(), e);
-                show_message_box("Bizmarg SLens Agent - Installation Error", &msg, true);
+                show_message_box("SAMPAT Agent - Installation Error", &msg, true);
                 return Err(msg.into());
             }
         }
@@ -495,13 +495,13 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
         // 3. Ensure target directories exist
         if let Err(e) = fs::create_dir_all(&install_dir) {
             let msg = format!("Installation failed: Could not create {}\nError: {}\n\nApp not installed.", install_dir.display(), e);
-            show_message_box("Bizmarg SLens Agent - Installation Error", &msg, true);
+            show_message_box("SAMPAT Agent - Installation Error", &msg, true);
             return Err(msg.into());
         }
 
         if let Err(e) = fs::create_dir_all(&data_dir) {
             let msg = format!("Installation failed: Could not create {}\nError: {}\n\nApp not installed.", data_dir.display(), e);
-            show_message_box("Bizmarg SLens Agent - Installation Error", &msg, true);
+            show_message_box("SAMPAT Agent - Installation Error", &msg, true);
             return Err(msg.into());
         }
 
@@ -509,7 +509,7 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
         info!("Copying agent executable to {}", target_exe.display());
         if let Err(e) = fs::copy(&current_exe, &target_exe) {
             let msg = format!("Installation failed: Could not copy emp-agent.exe to {}\nError: {}\n\nApp not installed.", target_exe.display(), e);
-            show_message_box("Bizmarg SLens Agent - Installation Error", &msg, true);
+            show_message_box("SAMPAT Agent - Installation Error", &msg, true);
             return Err(msg.into());
         }
 
@@ -579,13 +579,13 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn() {
             let msg = format!("Installation failed: Could not start agent service.\nError: {}\n\nApp not installed.", e);
-            show_message_box("Bizmarg SLens Agent - Installation Error", &msg, true);
+            show_message_box("SAMPAT Agent - Installation Error", &msg, true);
             return Err(msg.into());
         }
 
         // 10. Show success confirmation dialog
-        let msg = "Bizmarg SLens Monitoring Agent was successfully installed and started in the background!\n\nThe endpoint will appear on the management console under Pending devices.";
-        show_message_box("Bizmarg SLens Agent - Installation Successful", msg, false);
+        let msg = "SAMPAT Monitoring Agent was successfully installed and started in the background!\n\nThe endpoint will appear on the management console under Pending devices.";
+        show_message_box("SAMPAT Agent - Installation Successful", msg, false);
             
         return Ok(true);
     }

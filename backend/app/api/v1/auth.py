@@ -8,6 +8,8 @@ from app.services.auth_service import AuthService
 from app.schemas.auth import (
     LoginRequest, RefreshRequest, TokenResponse,
     UserCreate, UserResponse, UserDeactivate,
+    ProfileUpdateRequest, ChangePasswordRequest, UserSessionResponse,
+    ForgotPasswordRequest, ResetPasswordRequest,
     OrgCreate, OrgResponse, DepartmentCreate, DepartmentResponse, TeamCreate, TeamResponse,
 )
 from app.api.dependencies import get_current_active_user, SuperAdminChecker, AdminOrAboveChecker
@@ -51,13 +53,121 @@ async def logout(refresh_data: RefreshRequest, db: AsyncSession = Depends(get_db
     return None
 
 
+@router.post("/forgot-password")
+async def forgot_password(
+    request: Request,
+    payload: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    user = await auth_service.request_password_reset(payload.email)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=user.id,
+        action="PASSWORD_RESET_REQUESTED",
+        entity_affected="User",
+        details={"email": user.email},
+        ip_address=ip_addr,
+    )
+    return {
+        "status": "success",
+        "message": "A 6-digit verification code has been sent to your email. It expires in 2 minutes.",
+        "expires_in_seconds": 120,
+    }
+
+
+@router.post("/reset-password")
+async def reset_password(
+    request: Request,
+    payload: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    user = await auth_service.reset_password_with_code(
+        payload.email,
+        payload.code,
+        payload.new_password,
+    )
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=user.id,
+        action="PASSWORD_RESET_COMPLETED",
+        entity_affected="User",
+        details={"email": user.email},
+        ip_address=ip_addr,
+    )
+    return {
+        "status": "success",
+        "message": "Password reset successfully. You can now sign in with your new password.",
+    }
+
+
+def _serialize_user(user: User) -> UserResponse:
+    """Build UserResponse with resolved organization, team, custom role, and permissions."""
+    data = UserResponse.model_validate(user)
+    data.permissions = user.custom_role.permissions if user.custom_role else {}
+    data.organization_name = user.organization.name if user.organization else None
+    data.team_name = user.team.name if user.team else None
+    data.custom_role_name = user.custom_role.name if user.custom_role else None
+    return data
+
+
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: User = Depends(get_current_active_user)):
-    # Attach resolved permissions from custom role
-    perms = current_user.custom_role.permissions if current_user.custom_role else {}
-    data = UserResponse.model_validate(current_user)
-    data.permissions = perms
-    return data
+    return _serialize_user(current_user)
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_my_profile(
+    request: Request,
+    payload: ProfileUpdateRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    updated = await auth_service.update_profile(current_user, payload.first_name, payload.last_name)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="PROFILE_UPDATED",
+        entity_affected="User",
+        details={"first_name": updated.first_name, "last_name": updated.last_name},
+        ip_address=ip_addr,
+    )
+    return _serialize_user(updated)
+
+
+@router.post("/change-password")
+async def change_password(
+    request: Request,
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    await auth_service.change_password(current_user, payload.current_password, payload.new_password)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="PASSWORD_CHANGED",
+        entity_affected="User",
+        details={"email": current_user.email},
+        ip_address=ip_addr,
+    )
+    return {"status": "success", "message": "Password updated successfully."}
+
+
+@router.get("/sessions", response_model=List[UserSessionResponse])
+async def get_my_sessions(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    return await auth_service.list_user_sessions(current_user.id, limit=10)
 
 
 # ──────────────────────────────────────────────

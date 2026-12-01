@@ -17,7 +17,7 @@ router = APIRouter(prefix="/policies", tags=["policies"])
 
 @router.get("/discovered-activities", response_model=Dict[str, List[str]])
 async def get_discovered_activities(
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(AdminOrAboveChecker()),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -73,7 +73,7 @@ async def get_discovered_activities(
 @router.post("/", response_model=PolicyResponse)
 async def create_policy(
     payload: PolicyCreate,
-    current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
+    current_user: User = Depends(AdminOrAboveChecker()),
     db: AsyncSession = Depends(get_db)
 ):
     device_service = DeviceService(db)
@@ -106,7 +106,7 @@ async def list_policies(
 async def update_policy(
     policy_id: UUID,
     payload: PolicyUpdate,
-    current_user: User = Depends(RoleChecker(["Admin", "Manager"])),
+    current_user: User = Depends(AdminOrAboveChecker()),
     db: AsyncSession = Depends(get_db)
 ):
     device_service = DeviceService(db)

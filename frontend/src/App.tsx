@@ -1,7 +1,8 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, CssBaseline } from '@mui/material';
 import theme from './theme/theme';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import AuthGuard from './components/AuthGuard';
 import AppLayout from './layouts/AppLayout';
 import LoginPage from './pages/LoginPage';
@@ -18,6 +19,15 @@ import LiveMonitoringPage from './pages/LiveMonitoringPage';
 import DeviceDetailsPage from './pages/DeviceDetailsPage';
 import AgentConfigPage from './pages/AgentConfigPage';
 import SettingsPage from './pages/SettingsPage';
+import ProfilePage from './pages/ProfilePage';
+
+function AdminRoute({ children }: { children: ReactNode }) {
+  const { isAdminOrAbove } = useAuth();
+  if (!isAdminOrAbove) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+}
 
 export default function App() {
   return (
@@ -40,7 +50,14 @@ export default function App() {
                       <Route path="/productivity" element={<ProductivityPage />} />
                       <Route path="/devices" element={<DevicesPage />} />
                       <Route path="/device/:deviceId" element={<DeviceDetailsPage />} />
-                      <Route path="/policies" element={<PoliciesPage />} />
+                      <Route
+                        path="/policies"
+                        element={
+                          <AdminRoute>
+                            <PoliciesPage />
+                          </AdminRoute>
+                        }
+                      />
                       <Route path="/reports" element={<ReportsPage />} />
                       <Route path="/alerts" element={<AlertsPage />} />
                       <Route path="/roles" element={<RolesPage />} />
@@ -49,6 +66,7 @@ export default function App() {
                       <Route path="/live-monitoring" element={<LiveMonitoringPage />} />
                       <Route path="/agent-config" element={<AgentConfigPage />} />
                       <Route path="/settings" element={<SettingsPage />} />
+                      <Route path="/profile" element={<ProfilePage />} />
                     </Routes>
                   </AppLayout>
                 </AuthGuard>

@@ -19,7 +19,15 @@ class UserRepository(BaseRepository[User]):
         return result.scalar_one_or_none()
 
     async def get_with_role(self, user_id: UUID) -> Optional[User]:
-        query = select(User).options(selectinload(User.custom_role)).where(User.id == user_id)
+        query = (
+            select(User)
+            .options(
+                selectinload(User.custom_role),
+                selectinload(User.organization),
+                selectinload(User.team),
+            )
+            .where(User.id == user_id)
+        )
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
@@ -62,6 +70,33 @@ class UserRepository(BaseRepository[User]):
             self.db.add(user)
             await self.db.flush()
         return user
+
+    async def update_profile(self, user_id: UUID, first_name: str, last_name: str) -> Optional[User]:
+        user = await self.get_with_role(user_id)
+        if user:
+            user.first_name = first_name
+            user.last_name = last_name
+            self.db.add(user)
+            await self.db.flush()
+        return user
+
+    async def update_password_hash(self, user_id: UUID, password_hash: str) -> Optional[User]:
+        user = await self.db.get(User, user_id)
+        if user:
+            user.password_hash = password_hash
+            self.db.add(user)
+            await self.db.flush()
+        return user
+
+    async def list_user_sessions(self, user_id: UUID, limit: int = 10) -> List[Session]:
+        query = (
+            select(Session)
+            .where(Session.user_id == user_id)
+            .order_by(Session.login_time.desc())
+            .limit(limit)
+        )
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
 
     # ──────────────────────────────────────────
     # Custom Role CRUD
@@ -142,6 +177,10 @@ class UserRepository(BaseRepository[User]):
 
     async def revoke_refresh_token(self, token: str) -> None:
         query = update(RefreshToken).where(RefreshToken.token == token).values(is_revoked=True)
+        await self.db.execute(query)
+
+    async def revoke_all_user_refresh_tokens(self, user_id: UUID) -> None:
+        query = update(RefreshToken).where(RefreshToken.user_id == user_id, RefreshToken.is_revoked == False).values(is_revoked=True)
         await self.db.execute(query)
 
     # Session Management

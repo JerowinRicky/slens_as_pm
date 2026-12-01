@@ -166,11 +166,8 @@ export default function OrganizationPage() {
       {loading && <LoadingOverlay message="Loading organization data..." />}
 
       <Box sx={{ mb: 2 }}>
-        <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em', mb: 0.25 }}>
+        <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em' }}>
           Organization Management
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.78rem' }}>
-          {isSuperAdmin ? 'Platform-wide control — manage organizations, users and audit trail.' : 'Manage users within your organization.'}
         </Typography>
       </Box>
 

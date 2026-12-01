@@ -6,6 +6,7 @@ interface AuthContextType {
   loading: boolean;
   login: (accessToken: string, refreshToken: string) => Promise<void>;
   logout: () => void;
+  refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
   /** True if the logged-in user is a platform-level SuperAdmin */
   isSuperAdmin: boolean;
@@ -62,6 +63,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const refreshUser = useCallback(async () => {
+    const res = await getMe();
+    setUser(res.data);
+  }, []);
+
   const isSuperAdmin = user?.role === 'SuperAdmin';
   const isAdmin = user?.role === 'Admin';
   const isAdminOrAbove = isSuperAdmin || isAdmin;
@@ -82,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         login,
         logout,
+        refreshUser,
         isAuthenticated: !!user,
         isSuperAdmin,
         isAdmin,
