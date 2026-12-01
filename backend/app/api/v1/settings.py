@@ -36,6 +36,17 @@ class TestMailPayload(BaseModel):
     recipient_email: str
 
 
+class MailTemplateItem(BaseModel):
+    subject: str
+    body: str
+
+
+class MailTemplatesPayload(BaseModel):
+    agent_invitation: MailTemplateItem
+    password_reset: MailTemplateItem
+    test_email: MailTemplateItem
+
+
 @router.get("/mail", response_model=MailConfigResponse)
 @router.get("/mail/", response_model=MailConfigResponse, include_in_schema=False)
 async def get_mail_settings(
@@ -73,23 +84,18 @@ async def send_test_email(
     current_user: User = Depends(_admin_or_above),
     db: AsyncSession = Depends(get_db),
 ):
-    html_content = f"""
-    <html>
-      <body style="font-family: Arial, sans-serif; padding: 20px; color: #333;">
-        <h2 style="color: #13368A;">SAMPAT — SMTP Test Successful</h2>
-        <p>Hello,</p>
-        <p>This is a test notification confirming that your SMTP outgoing email server is correctly configured and working.</p>
-        <hr style="border: 0; border-top: 1px solid #ddd; margin: 20px 0;">
-        <p style="font-size: 12px; color: #777;">Sent by {current_user.email} from SAMPAT.</p>
-      </body>
-    </html>
-    """
+    subject, html_content, text_content = email_service.render_email_template(
+        "test_email",
+        variables={"sender_email": current_user.email},
+        title="SAMPAT",
+        subtitle="SMTP Configuration Test",
+    )
     try:
         email_service.send_email(
             to_email=payload.recipient_email,
-            subject="[SAMPAT] SMTP Configuration Test",
+            subject=subject,
             html_content=html_content,
-            text_content="SAMPAT — SMTP Test Successful. Your outgoing mail server is correctly configured."
+            text_content=text_content,
         )
         ip_addr = request.client.host if request.client else None
         await audit.record(
@@ -106,3 +112,32 @@ async def send_test_email(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Failed to send test email: {str(e)}"
         )
+
+
+@router.get("/mail-templates", response_model=MailTemplatesPayload)
+@router.get("/mail-templates/", response_model=MailTemplatesPayload, include_in_schema=False)
+async def get_mail_templates_endpoint(
+    current_user: User = Depends(_admin_or_above),
+):
+    return email_service.get_mail_templates()
+
+
+@router.post("/mail-templates", response_model=MailTemplatesPayload)
+@router.post("/mail-templates/", response_model=MailTemplatesPayload, include_in_schema=False)
+async def update_mail_templates_endpoint(
+    request: Request,
+    payload: MailTemplatesPayload,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    saved = email_service.save_mail_templates(payload.model_dump())
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="MAIL_TEMPLATES_UPDATED",
+        entity_affected="Settings",
+        details={"templates": list(saved.keys())},
+        ip_address=ip_addr,
+    )
+    return saved

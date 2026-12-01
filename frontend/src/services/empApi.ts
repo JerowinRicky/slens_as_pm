@@ -863,6 +863,17 @@ export interface SendAgentMailResponse {
   failed?: { email: string; error: string }[];
 }
 
+export interface MailTemplateItem {
+  subject: string;
+  body: string;
+}
+
+export interface MailTemplatesConfig {
+  agent_invitation: MailTemplateItem;
+  password_reset: MailTemplateItem;
+  test_email: MailTemplateItem;
+}
+
 export const getMailSettings = (): Promise<AxiosResponse<MailConfig>> =>
   api.get<MailConfig>('/settings/mail');
 
@@ -871,6 +882,12 @@ export const updateMailSettings = (data: MailConfig): Promise<AxiosResponse<Mail
 
 export const sendTestEmail = (recipient_email: string): Promise<AxiosResponse<{ status: string; message: string }>> =>
   api.post<{ status: string; message: string }>('/settings/mail/test', { recipient_email });
+
+export const getMailTemplates = (): Promise<AxiosResponse<MailTemplatesConfig>> =>
+  api.get<MailTemplatesConfig>('/settings/mail-templates');
+
+export const updateMailTemplates = (data: MailTemplatesConfig): Promise<AxiosResponse<MailTemplatesConfig>> =>
+  api.post<MailTemplatesConfig>('/settings/mail-templates', data);
 
 export const packageAgent = (data: AgentBuildConfig): Promise<AxiosResponse<AgentBuildResult>> =>
   api.post<AgentBuildResult>('/agent-build/package', data);

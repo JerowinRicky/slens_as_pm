@@ -823,79 +823,35 @@ async def send_agent_mail(
         base_url = configured_backend
 
     download_link = f"{base_url}/api/v1/agent-build/download-exe/{payload.build_id}/emp-agent.exe"
-    safe_org_name = html.escape(org_name)
-
-    custom_note = ""
-    if payload.custom_message:
-        safe_custom_message = html.escape(payload.custom_message).replace("\n", "<br>")
-        custom_note = f"""
-        <div style="background-color: #F8FAFC; padding: 12px 16px; border-left: 4px solid #2563EB; margin: 16px 0; border-radius: 4px;">
-            <p style="margin: 0; font-size: 13px; color: #0F172A;"><strong>Message from Administrator:</strong></p>
-            <p style="margin: 6px 0 0 0; font-size: 13px; color: #475569;">{safe_custom_message}</p>
-        </div>
-        """
+    custom_note_text = (
+        f"Message from Administrator:\n{payload.custom_message.strip()}"
+        if payload.custom_message and payload.custom_message.strip()
+        else ""
+    )
 
     sent_to: list[str] = []
     failed: list[dict[str, str]] = []
 
     for rec_email, rec_name in normalized_recipients:
-        safe_rec_name = html.escape(rec_name)
-        html_content = f"""
-        <html>
-          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #F8FAFC; padding: 24px; margin: 0;">
-            <div style="max-width: 580px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 32px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
-              <div style="text-align: center; margin-bottom: 24px;">
-                <h1 style="color: #0F172A; margin: 0; font-size: 22px; font-weight: 700;">SAMPAT</h1>
-                <p style="color: #64748B; margin: 4px 0 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em;">Endpoint Agent Setup Invitation</p>
-              </div>
-
-              <p style="font-size: 14px; color: #334155; line-height: 1.6;">Hello <strong>{safe_rec_name}</strong>,</p>
-              <p style="font-size: 14px; color: #334155; line-height: 1.6;">
-                You have been invited to install the <strong>SAMPAT Endpoint Agent</strong> (<strong>emp-agent.exe</strong>) for <strong>{safe_org_name}</strong>.
-              </p>
-
-              {custom_note}
-
-              <div style="text-align: center; margin: 28px 0;">
-                <a href="{download_link}" style="background-color: #2563EB; color: #FFFFFF; padding: 12px 28px; text-decoration: none; font-size: 14px; font-weight: 600; border-radius: 6px; display: inline-block;">
-                  Download emp-agent.exe
-                </a>
-              </div>
-
-              <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 16px; margin: 24px 0;">
-                <h3 style="color: #0F172A; font-size: 13px; margin: 0 0 8px 0; text-transform: uppercase;">Quick Installation Steps:</h3>
-                <ol style="margin: 0; padding-left: 20px; font-size: 13px; color: #475569; line-height: 1.6;">
-                  <li>Click <strong>Download emp-agent.exe</strong> above to download the installer executable.</li>
-                  <li>Right-click <strong>emp-agent.exe</strong> and select <strong>"Run as administrator"</strong> (or double-click to launch).</li>
-                  <li>The agent is pre-configured and will automatically install and run in the background.</li>
-                </ol>
-              </div>
-
-              <p style="font-size: 12px; color: #94A3B8; text-align: center; margin-top: 24px;">
-                If the button doesn't work, copy and paste this direct download link into your browser:<br>
-                <a href="{download_link}" style="color: #2563EB; word-break: break-all;">{download_link}</a>
-              </p>
-            </div>
-          </body>
-        </html>
-        """
-
-        text_content = (
-            f"Hello {rec_name},\n\n"
-            f"Please download and run emp-agent.exe for {org_name}:\n"
-            f"{download_link}\n\n"
-            f"1. Click the link above to download emp-agent.exe.\n"
-            f"2. Right-click emp-agent.exe and select 'Run as administrator'.\n"
-            f"3. The agent will automatically configure and run in the background."
+        subject, html_content, text_content = email_service.render_email_template(
+            "agent_invitation",
+            variables={
+                "recipient_name": rec_name,
+                "org_name": org_name,
+                "download_link": download_link,
+                "custom_message": custom_note_text,
+            },
+            title="SAMPAT",
+            subtitle="Endpoint Agent Setup Invitation",
+            cta_label="Download emp-agent.exe",
+            cta_url=download_link,
         )
-        if payload.custom_message:
-            text_content += f"\n\nMessage from Administrator:\n{payload.custom_message}"
 
         try:
             await asyncio.to_thread(
                 email_service.send_email,
                 to_email=rec_email,
-                subject=f"[Action Required] Download SAMPAT Agent (emp-agent.exe) for {org_name}",
+                subject=subject,
                 html_content=html_content,
                 text_content=text_content,
             )

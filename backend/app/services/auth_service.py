@@ -227,37 +227,19 @@ class AuthService:
         }
         await self._store_reset_entry(clean_email, entry)
 
-        html_content = f"""
-        <html>
-          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; padding: 24px; margin: 0;">
-            <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 32px;">
-              <h2 style="color: #0f172a; margin: 0 0 8px 0; font-size: 20px; font-weight: 700;">Password Reset Code</h2>
-              <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 0 0 20px 0;">
-                Hello <strong>{user.first_name}</strong>, use the verification code below to reset your SAMPAT password.
-                This code expires in <strong>2 minutes</strong>.
-              </p>
-              <div style="background: #eff6ff; border: 1px solid #dbeafe; border-radius: 8px; padding: 18px; text-align: center; margin: 20px 0;">
-                <span style="font-family: monospace; font-size: 30px; font-weight: 800; letter-spacing: 6px; color: #2563eb;">{code}</span>
-              </div>
-              <p style="font-size: 12px; color: #64748b; line-height: 1.5; margin: 16px 0 0 0;">
-                If you did not request a password reset, you can safely ignore this email.
-              </p>
-            </div>
-          </body>
-        </html>
-        """
-        text_content = (
-            f"Hello {user.first_name},\n\n"
-            f"Your SAMPAT password reset code is: {code}\n"
-            f"This code expires in 2 minutes.\n\n"
-            f"If you did not request this, please ignore this email."
+        subject, html_content, text_content = email_service.render_email_template(
+            "password_reset",
+            variables={"first_name": user.first_name, "code": code},
+            title="SAMPAT",
+            subtitle="Password Reset Code",
+            highlight_code=code,
         )
 
         try:
             await asyncio.to_thread(
                 email_service.send_email,
                 user.email,
-                "[SAMPAT] Password Reset Verification Code",
+                subject,
                 html_content,
                 text_content,
             )

@@ -2,12 +2,68 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, Button, Grid,
   FormControl, InputLabel, Select, MenuItem, InputAdornment, IconButton,
-  Alert, CircularProgress, Tabs, Tab
+  Alert, CircularProgress, Tabs, Tab, Chip
 } from '@mui/material';
 import {
   Email, Save, Send, Visibility, VisibilityOff, Settings as SettingsIcon
 } from '@mui/icons-material';
-import { getMailSettings, updateMailSettings, sendTestEmail, type MailConfig } from '../services/empApi';
+import {
+  getMailSettings, updateMailSettings, sendTestEmail,
+  getMailTemplates, updateMailTemplates,
+  type MailConfig, type MailTemplatesConfig
+} from '../services/empApi';
+
+const DEFAULT_TEMPLATES: MailTemplatesConfig = {
+  agent_invitation: {
+    subject: '[Action Required] Download SAMPAT Agent (emp-agent.exe) for {org_name}',
+    body:
+      'Hello {recipient_name},\n\n' +
+      'You have been invited to install the SAMPAT Endpoint Agent (emp-agent.exe) for {org_name}.\n\n' +
+      '{custom_message}\n\n' +
+      'Direct download link:\n{download_link}\n\n' +
+      'Quick Installation Steps:\n' +
+      '1. Click Download emp-agent.exe above to download the installer executable.\n' +
+      '2. Right-click emp-agent.exe and select "Run as administrator" (or double-click to launch).\n' +
+      '3. The agent is pre-configured and will automatically install and run in the background.',
+  },
+  password_reset: {
+    subject: '[SAMPAT] Password Reset Verification Code',
+    body:
+      'Hello {first_name},\n\n' +
+      'Use the verification code below to reset your SAMPAT password. This code expires in 2 minutes.\n\n' +
+      'Verification Code: {code}\n\n' +
+      'If you did not request a password reset, you can safely ignore this email.',
+  },
+  test_email: {
+    subject: '[SAMPAT] SMTP Configuration Test',
+    body:
+      'Hello,\n\n' +
+      'This is a test notification confirming that your SMTP outgoing email server is correctly configured and working.\n\n' +
+      'Sent by {sender_email} from SAMPAT.',
+  },
+};
+
+const TEMPLATE_META: Array<{
+  key: keyof MailTemplatesConfig;
+  label: string;
+  placeholders: string[];
+}> = [
+  {
+    key: 'agent_invitation',
+    label: 'Agent Setup Invitation',
+    placeholders: ['{recipient_name}', '{org_name}', '{download_link}', '{custom_message}'],
+  },
+  {
+    key: 'password_reset',
+    label: 'Password Reset Code',
+    placeholders: ['{first_name}', '{code}'],
+  },
+  {
+    key: 'test_email',
+    label: 'SMTP Test Email',
+    placeholders: ['{sender_email}'],
+  },
+];
 
 export default function SettingsPage() {
   const [tabValue, setTabValue] = useState(0);
@@ -36,6 +92,13 @@ export default function SettingsPage() {
   const [testSuccess, setTestSuccess] = useState('');
   const [testError, setTestError] = useState('');
 
+  // Editable email templates state
+  const [mailTemplates, setMailTemplates] = useState<MailTemplatesConfig>(DEFAULT_TEMPLATES);
+  const [activeTemplateIdx, setActiveTemplateIdx] = useState(0);
+  const [savingTemplates, setSavingTemplates] = useState(false);
+  const [templateSuccess, setTemplateSuccess] = useState('');
+  const [templateError, setTemplateError] = useState('');
+
   useEffect(() => {
     fetchMailSettings();
   }, []);
@@ -43,11 +106,21 @@ export default function SettingsPage() {
   const fetchMailSettings = async () => {
     setLoading(true);
     try {
-      const res = await getMailSettings();
-      setMailConfig({
-        ...res.data,
-        smtp_password: res.data.has_password ? '********' : '',
-      });
+      const [mailRes, tplRes] = await Promise.allSettled([
+        getMailSettings(),
+        getMailTemplates(),
+      ]);
+      if (mailRes.status === 'fulfilled') {
+        setMailConfig({
+          ...mailRes.value.data,
+          smtp_password: mailRes.value.data.has_password ? '********' : '',
+        });
+      } else {
+        setSaveError('Failed to load mail settings');
+      }
+      if (tplRes.status === 'fulfilled' && tplRes.value.data) {
+        setMailTemplates(tplRes.value.data);
+      }
     } catch (err: any) {
       setSaveError(err.response?.data?.detail || 'Failed to load mail settings');
     } finally {
@@ -90,6 +163,35 @@ export default function SettingsPage() {
     } finally {
       setTesting(false);
     }
+  };
+
+  const activeTemplateMeta = TEMPLATE_META[activeTemplateIdx] || TEMPLATE_META[0];
+  const activeTemplate = mailTemplates[activeTemplateMeta.key];
+
+  const handleSaveTemplates = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTemplates(true);
+    setTemplateSuccess('');
+    setTemplateError('');
+    try {
+      const res = await updateMailTemplates(mailTemplates);
+      setMailTemplates(res.data);
+      setTemplateSuccess('Email content templates saved successfully.');
+    } catch (err: any) {
+      setTemplateError(err.response?.data?.detail || 'Failed to save email templates.');
+    } finally {
+      setSavingTemplates(false);
+    }
+  };
+
+  const handleResetActiveTemplate = () => {
+    const key = activeTemplateMeta.key;
+    setMailTemplates((prev) => ({
+      ...prev,
+      [key]: { ...DEFAULT_TEMPLATES[key] },
+    }));
+    setTemplateSuccess('');
+    setTemplateError('');
   };
 
   if (loading) {
@@ -277,6 +379,135 @@ export default function SettingsPage() {
                   >
                     {testing ? 'Sending Test...' : 'Send Test Email'}
                   </Button>
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Email Content Templates (Bottom) */}
+          <Grid size={{ xs: 12 }}>
+            <Card>
+              <CardContent sx={{ p: 3 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A' }}>
+                    Email Content Templates
+                  </Typography>
+                  <Button
+                    size="small"
+                    variant="text"
+                    onClick={handleResetActiveTemplate}
+                    disabled={savingTemplates}
+                    sx={{ textTransform: 'none', fontWeight: 600 }}
+                  >
+                    Reset to Default
+                  </Button>
+                </Box>
+
+                <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 2.5 }}>
+                  <Tabs
+                    value={activeTemplateIdx}
+                    onChange={(_, val) => {
+                      setActiveTemplateIdx(val);
+                      setTemplateSuccess('');
+                      setTemplateError('');
+                    }}
+                  >
+                    {TEMPLATE_META.map((tpl) => (
+                      <Tab
+                        key={tpl.key}
+                        label={tpl.label}
+                        sx={{ textTransform: 'none', fontWeight: 600, fontSize: '0.8rem' }}
+                      />
+                    ))}
+                  </Tabs>
+                </Box>
+
+                {templateSuccess && <Alert severity="success" sx={{ mb: 2 }}>{templateSuccess}</Alert>}
+                {templateError && <Alert severity="error" sx={{ mb: 2 }}>{templateError}</Alert>}
+
+                <Box component="form" onSubmit={handleSaveTemplates}>
+                  <Grid container spacing={2}>
+                    <Grid size={{ xs: 12 }}>
+                      <TextField
+                        label="Email Subject"
+                        fullWidth
+                        required
+                        value={activeTemplate.subject}
+                        onChange={(e) =>
+                          setMailTemplates((prev) => ({
+                            ...prev,
+                            [activeTemplateMeta.key]: {
+                              ...prev[activeTemplateMeta.key],
+                              subject: e.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </Grid>
+
+                    <Grid size={{ xs: 12 }}>
+                      <TextField
+                        label="Email Body Content"
+                        fullWidth
+                        required
+                        multiline
+                        rows={7}
+                        value={activeTemplate.body}
+                        onChange={(e) =>
+                          setMailTemplates((prev) => ({
+                            ...prev,
+                            [activeTemplateMeta.key]: {
+                              ...prev[activeTemplateMeta.key],
+                              body: e.target.value,
+                            },
+                          }))
+                        }
+                      />
+                    </Grid>
+
+                    <Grid size={{ xs: 12 }}>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                          Available Placeholders:
+                        </Typography>
+                        {activeTemplateMeta.placeholders.map((ph) => (
+                          <Chip
+                            key={ph}
+                            label={ph}
+                            size="small"
+                            clickable
+                            onClick={() =>
+                              setMailTemplates((prev) => ({
+                                ...prev,
+                                [activeTemplateMeta.key]: {
+                                  ...prev[activeTemplateMeta.key],
+                                  body: `${prev[activeTemplateMeta.key].body}${prev[activeTemplateMeta.key].body.endsWith('\n') || prev[activeTemplateMeta.key].body === '' ? '' : ' '}${ph}`,
+                                },
+                              }))
+                            }
+                            sx={{
+                              fontFamily: 'monospace',
+                              fontSize: '0.7rem',
+                              bgcolor: '#F8FAFC',
+                              border: '1px solid #E2E8F0',
+                            }}
+                          />
+                        ))}
+                      </Box>
+                    </Grid>
+
+                    <Grid size={{ xs: 12 }} sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5 }}>
+                      <Button
+                        type="submit"
+                        variant="contained"
+                        disabled={savingTemplates}
+                        startIcon={savingTemplates ? <CircularProgress size={16} color="inherit" /> : <Save />}
+                        sx={{ px: 3, py: 1 }}
+                      >
+                        {savingTemplates ? 'Saving...' : 'Save Email Content'}
+                      </Button>
+                    </Grid>
+                  </Grid>
                 </Box>
               </CardContent>
             </Card>
