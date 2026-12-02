@@ -364,7 +364,7 @@ export default function DeviceDetailsPage() {
                 </Grid>
                 {[
                   { label: 'Public IP', value: device.status_state?.public_ip || '—' },
-                  { label: 'Active User Context', value: device.status_state?.current_user || '—' },
+                  { label: 'Active User Context', value: device.custom_user_name || device.status_state?.current_user || '—' },
                   { label: 'Last Telemetry Check-in', value: device.status_state?.last_seen_at ? new Date(device.status_state.last_seen_at).toLocaleString() : '—' },
                 ].map(({ label, value }) => (
                   <Grid size={{ xs: 6 }} key={label}>

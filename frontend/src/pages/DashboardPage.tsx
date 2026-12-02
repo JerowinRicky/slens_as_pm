@@ -153,8 +153,55 @@ export default function DashboardPage() {
       .then(([sRes, pRes, aRes, siRes, alRes, alResResolved, devRes]) => {
         if (sRes.status === 'fulfilled') setSummary(sRes.value.data);
         if (pRes.status === 'fulfilled') setProductivity(pRes.value.data);
-        if (aRes.status === 'fulfilled') setTopApps(aRes.value.data);
-        if (siRes.status === 'fulfilled') setTopSites(siRes.value.data);
+        if (aRes.status === 'fulfilled') {
+          const mergedApps = new Map<string, TopApp & { _maxDur: number }>();
+          for (const item of aRes.value.data || []) {
+            const name = (item.app_name || 'Unknown Application').trim();
+            const key = name.toLowerCase();
+            const dur = Number(item.total_seconds || 0);
+            const existing = mergedApps.get(key);
+            if (!existing) {
+              mergedApps.set(key, { ...item, app_name: name, total_seconds: dur, _maxDur: dur });
+            } else {
+              existing.total_seconds += dur;
+              if (dur > existing._maxDur) {
+                existing._maxDur = dur;
+                existing.app_name = name;
+                existing.productivity = item.productivity;
+                if (item.category && item.category !== 'General') existing.category = item.category;
+              }
+            }
+          }
+          setTopApps(
+            Array.from(mergedApps.values())
+              .map(({ _maxDur, ...rest }) => rest)
+              .sort((a, b) => b.total_seconds - a.total_seconds)
+          );
+        }
+        if (siRes.status === 'fulfilled') {
+          const mergedSites = new Map<string, TopSite & { _maxDur: number }>();
+          for (const item of siRes.value.data || []) {
+            const domain = (item.domain || 'unknown').trim();
+            const key = domain.toLowerCase();
+            const dur = Number(item.total_seconds || 0);
+            const existing = mergedSites.get(key);
+            if (!existing) {
+              mergedSites.set(key, { ...item, domain, total_seconds: dur, _maxDur: dur });
+            } else {
+              existing.total_seconds += dur;
+              if (dur > existing._maxDur) {
+                existing._maxDur = dur;
+                existing.domain = domain;
+                existing.productivity = item.productivity;
+              }
+            }
+          }
+          setTopSites(
+            Array.from(mergedSites.values())
+              .map(({ _maxDur, ...rest }) => rest)
+              .sort((a, b) => b.total_seconds - a.total_seconds)
+          );
+        }
         if (alRes.status === 'fulfilled') {
           const activeAlerts = alRes.value.data;
           const resolvedAlerts = alResResolved.status === 'fulfilled' ? alResResolved.value.data : [];
@@ -259,7 +306,7 @@ export default function DashboardPage() {
   const filteredAndSortedEndpoints = useMemo(() => {
     const mergedList = devices.map(d => {
       const isOnline = isDeviceOnline(d.status_state);
-      const currentUser = d.status_state?.current_user ?? 'Unknown';
+      const currentUser = d.custom_user_name || d.status_state?.current_user || 'Unknown';
       const cpu = d.status_state?.cpu_usage_percent ?? 0;
       const ram = d.status_state?.ram_usage_percent ?? 0;
       const ip = d.status_state?.public_ip ?? 'N/A';

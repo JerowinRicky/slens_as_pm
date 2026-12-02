@@ -30,7 +30,7 @@ class AuthService:
 
     async def authenticate_user(self, login_data: LoginRequest) -> Optional[User]:
         user = await self.user_repo.get_by_email(login_data.email)
-        if not user:
+        if not user or getattr(user, "is_deleted", False):
             return None
         if not verify_password(login_data.password, user.password_hash):
             return None
@@ -69,6 +69,11 @@ class AuthService:
 
         existing_user = await self.user_repo.get_by_email(user_in.email)
         if existing_user:
+            if getattr(existing_user, "is_deleted", False):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A deleted user with this email exists in history.",
+                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A user with this email already exists.",
@@ -337,28 +342,45 @@ class AuthService:
     async def list_users(self, caller: User) -> List[User]:
         if caller.role == "SuperAdmin":
             return await self.user_repo.list_all_users()
-        return await self.user_repo.list_users_by_org(caller.organization_id)
+        users = await self.user_repo.list_users_by_org(caller.organization_id)
+        return [u for u in users if u.role != "SuperAdmin"]
 
-    async def set_user_active(self, user_id: UUID, is_active: bool, caller: User) -> User:
-        target = await self.user_repo.get_with_role(user_id)
-        if not target:
+    async def list_deleted_users(self, caller: User) -> List[User]:
+        if caller.role == "SuperAdmin":
+            return await self.user_repo.list_all_deleted_users()
+        users = await self.user_repo.list_deleted_users_by_org(caller.organization_id)
+        return [u for u in users if u.role != "SuperAdmin"]
+
+    def _validate_target_user_mutation(self, target: Optional[User], caller: User) -> User:
+        if not target or getattr(target, "is_deleted", False):
             raise HTTPException(status_code=404, detail="User not found.")
         if target.id == caller.id:
-            raise HTTPException(status_code=400, detail="Cannot deactivate your own account.")
-        
+            raise HTTPException(status_code=400, detail="Cannot modify your own account.")
+
         if target.role == "SuperAdmin" and caller.role != "SuperAdmin":
             raise HTTPException(status_code=403, detail="Only SuperAdmin can modify SuperAdmin accounts.")
-            
+
         if caller.role == "Admin":
             if target.organization_id != caller.organization_id:
                 raise HTTPException(status_code=403, detail="Cannot modify users outside your organization.")
             if target.role in ("SuperAdmin", "Admin"):
                 raise HTTPException(status_code=403, detail="Admin cannot modify other Admin or SuperAdmin accounts.")
         elif caller.role != "SuperAdmin":
-            raise HTTPException(status_code=403, detail="Insufficient permissions to modify user status.")
+            raise HTTPException(status_code=403, detail="Insufficient permissions to modify user accounts.")
+        return target
 
+    async def set_user_active(self, user_id: UUID, is_active: bool, caller: User) -> User:
+        target = await self.user_repo.get_with_role(user_id)
+        self._validate_target_user_mutation(target, caller)
         updated = await self.user_repo.set_active(user_id, is_active)
         return updated
+
+    async def delete_user(self, user_id: UUID, caller: User) -> User:
+        target = await self.user_repo.get_with_role(user_id)
+        self._validate_target_user_mutation(target, caller)
+        deleted = await self.user_repo.soft_delete_user(user_id)
+        await self.user_repo.revoke_all_user_refresh_tokens(user_id)
+        return deleted
 
     # ──────────────────────────────────────────
     # Custom Role management

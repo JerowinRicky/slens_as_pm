@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import os
 from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,10 +10,41 @@ from app.repositories.device_repository import DeviceRepository
 from app.models.log import Heartbeat, Screenshot, Alert
 from app.core.config import settings
 
+MAX_SEGMENT_DURATION_SECONDS = 43200  # 12 hours max for a single continuous activity segment
+MAX_CLOCK_SKEW = timedelta(minutes=15)
+
+
 class TrackingService:
     def __init__(self, db: AsyncSession):
         self.log_repo = LogRepository(db)
         self.device_repo = DeviceRepository(db)
+
+    def _sanitize_activity_segments(self, logs: List[dict]) -> List[dict]:
+        """Drop future-dated clock-jump entries and cap impossible segment durations."""
+        now_utc = datetime.now(timezone.utc)
+        max_allowed_time = now_utc + MAX_CLOCK_SKEW
+        sanitized: List[dict] = []
+        for log in logs:
+            dur = int(log.get("duration_seconds") or 0)
+            if dur <= 0:
+                continue
+            start_t = log.get("start_time")
+            end_t = log.get("end_time")
+            if isinstance(start_t, datetime):
+                st_utc = start_t if start_t.tzinfo else start_t.replace(tzinfo=timezone.utc)
+                if st_utc > max_allowed_time:
+                    continue
+            if isinstance(end_t, datetime):
+                et_utc = end_t if end_t.tzinfo else end_t.replace(tzinfo=timezone.utc)
+                if et_utc > max_allowed_time:
+                    continue
+            if dur > MAX_SEGMENT_DURATION_SECONDS:
+                dur = MAX_SEGMENT_DURATION_SECONDS
+                log["duration_seconds"] = dur
+                if isinstance(start_t, datetime):
+                    log["end_time"] = start_t + timedelta(seconds=dur)
+            sanitized.append(log)
+        return sanitized
 
     async def register_heartbeat(self, device_id: UUID, payload: dict) -> Heartbeat:
         # Update device status tracking online status
@@ -31,6 +62,9 @@ class TrackingService:
         return await self.log_repo.create_heartbeat(device_id, payload)
 
     async def log_applications(self, device_id: UUID, logs: List[dict]) -> None:
+        logs = self._sanitize_activity_segments(logs)
+        if not logs:
+            return
         # Check policy for productivity classification and alert triggers
         from app.services.device_service import DeviceService
         device_service = DeviceService(self.device_repo.db)
@@ -72,6 +106,9 @@ class TrackingService:
                         })
 
     async def log_browsing(self, device_id: UUID, logs: List[dict]) -> None:
+        logs = self._sanitize_activity_segments(logs)
+        if not logs:
+            return
         # Check policy for productivity classification and alert triggers
         from app.services.device_service import DeviceService
         device_service = DeviceService(self.device_repo.db)
@@ -115,6 +152,9 @@ class TrackingService:
                         })
 
     async def log_idleness(self, device_id: UUID, logs: List[dict]) -> None:
+        logs = self._sanitize_activity_segments(logs)
+        if not logs:
+            return
         await self.log_repo.create_idle_logs(device_id, logs)
         
         # Raise alert if idle duration exceeds 30 minutes (1800s)
@@ -128,6 +168,9 @@ class TrackingService:
                 })
 
     async def log_input_activity(self, device_id: UUID, logs: List[dict]) -> None:
+        logs = self._sanitize_activity_segments(logs)
+        if not logs:
+            return
         created = await self.log_repo.create_input_activity_logs(device_id, logs)
         for entry in created:
             if entry.jiggler_suspected:

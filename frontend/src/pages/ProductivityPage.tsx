@@ -10,7 +10,7 @@ import {
   TrendingUp, Refresh, Download, AccessTime, CheckCircle,
   Block, Devices, Group, Apps, Language, HourglassEmpty,
   Search, CalendarToday, Timeline, PieChart as PieChartIcon,
-  FiberManualRecord, PowerSettingsNew, Laptop, Circle
+  FiberManualRecord, PowerSettingsNew, Laptop, Circle, Keyboard
 } from '@mui/icons-material';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip,
@@ -38,6 +38,16 @@ const fmtDuration = (seconds?: number) => {
     return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
   }
   return `${mins}m`;
+};
+
+const fmtTypingDuration = (seconds?: number) => {
+  if (!seconds || seconds <= 0) return '0s';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  if (hrs > 0) return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  if (mins > 0) return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+  return `${secs}s`;
 };
 
 const TIMEFRAME_PRESETS = [
@@ -68,6 +78,8 @@ export default function ProductivityPage() {
   const [appSearch, setAppSearch] = useState<string>('');
   const [siteSearch, setSiteSearch] = useState<string>('');
   const [employeeSearch, setEmployeeSearch] = useState<string>('');
+  const [inputSearch, setInputSearch] = useState<string>('');
+  const [recentAppSearch, setRecentAppSearch] = useState<string>('');
 
   useEffect(() => {
     Promise.all([getTeams(), getDevices()])
@@ -173,6 +185,36 @@ export default function ProductivityPage() {
     );
   }, [data?.device_productivity, employeeSearch]);
 
+  const filteredInputApps = useMemo(() => {
+    if (!data?.input_activity?.by_app) return [];
+    const q = inputSearch.toLowerCase();
+    return data.input_activity.by_app.filter(a => a.app_name.toLowerCase().includes(q));
+  }, [data?.input_activity?.by_app, inputSearch]);
+
+  const filteredInputRecent = useMemo(() => {
+    if (!data?.input_activity?.recent) return [];
+    const q = inputSearch.toLowerCase();
+    return data.input_activity.recent.filter(seg =>
+      seg.app_name.toLowerCase().includes(q) ||
+      seg.user_identity.toLowerCase().includes(q) ||
+      (seg.hostname && seg.hostname.toLowerCase().includes(q)) ||
+      (seg.window_title && seg.window_title.toLowerCase().includes(q))
+    );
+  }, [data?.input_activity?.recent, inputSearch]);
+
+  const filteredRecentApps = useMemo(() => {
+    if (!data?.recent_apps) return [];
+    const q = recentAppSearch.toLowerCase();
+    return data.recent_apps.filter(log =>
+      log.app_name.toLowerCase().includes(q) ||
+      (log.window_title && log.window_title.toLowerCase().includes(q)) ||
+      log.user_identity.toLowerCase().includes(q) ||
+      (log.hostname && log.hostname.toLowerCase().includes(q)) ||
+      (log.category && log.category.toLowerCase().includes(q)) ||
+      log.productivity_status.toLowerCase().includes(q)
+    );
+  }, [data?.recent_apps, recentAppSearch]);
+
   // CSV Exporter
   const handleExportCSV = () => {
     if (!data) return;
@@ -188,10 +230,21 @@ export default function ProductivityPage() {
       filteredSites.forEach(s => {
         csvContent += `"${s.domain}","${s.category || ''}","${s.productivity || 'Neutral'}",${s.total_seconds},${(s as any).users_count || 1}\n`;
       });
-    } else {
+    } else if (activeTab === 2) {
       csvContent += 'Employee/User,Hostname,Team,Active Time (Seconds),Productive Time (Seconds),Idle Time (Seconds),Score (%)\n';
       filteredEmployees.forEach(e => {
         csvContent += `"${e.user_name}","${e.hostname}","${e.team_name}",${e.active_seconds},${e.productive_seconds},${e.idle_seconds},${e.productivity_score}%\n`;
+      });
+    } else if (activeTab === 3) {
+      csvContent += 'Application,Keystrokes,Typing Seconds,Mouse Distance (px),Mouse Clicks,Jiggler Events\n';
+      filteredInputApps.forEach(a => {
+        csvContent += `"${a.app_name}",${a.keystroke_count},${a.active_typing_seconds},${a.mouse_distance_px},${a.mouse_clicks},${a.jiggler_events}\n`;
+      });
+    } else {
+      csvContent += 'User,Endpoint,Application,Window Title,Classification,Start Time,Duration (Seconds)\n';
+      filteredRecentApps.forEach(l => {
+        const title = (l.window_title || '').replace(/"/g, '""');
+        csvContent += `"${l.user_identity}","${l.hostname || ''}","${l.app_name}","${title}","${l.productivity_status}","${l.start_time}",${l.duration_seconds}\n`;
       });
     }
 
@@ -1007,16 +1060,40 @@ export default function ProductivityPage() {
             <Tab icon={<Apps sx={{ fontSize: 16 }} />} iconPosition="start" label={`Applications (${filteredApps.length})`} />
             <Tab icon={<Language sx={{ fontSize: 16 }} />} iconPosition="start" label={`Websites (${filteredSites.length})`} />
             <Tab icon={<Devices sx={{ fontSize: 16 }} />} iconPosition="start" label={`Endpoints (${filteredEmployees.length})`} />
+            <Tab icon={<Keyboard sx={{ fontSize: 16 }} />} iconPosition="start" label={`Input Activity (${filteredInputApps.length})`} />
+            <Tab icon={<AccessTime sx={{ fontSize: 16 }} />} iconPosition="start" label={`Recent App Logs (${filteredRecentApps.length})`} />
           </Tabs>
 
           <TextField
             size="small"
-            placeholder={activeTab === 0 ? "Filter apps..." : activeTab === 1 ? "Filter domains..." : "Filter endpoints..."}
-            value={activeTab === 0 ? appSearch : activeTab === 1 ? siteSearch : employeeSearch}
+            placeholder={
+              activeTab === 0
+                ? 'Filter apps...'
+                : activeTab === 1
+                  ? 'Filter domains...'
+                  : activeTab === 2
+                    ? 'Filter endpoints...'
+                    : activeTab === 3
+                      ? 'Filter input activity...'
+                      : 'Filter app or window title...'
+            }
+            value={
+              activeTab === 0
+                ? appSearch
+                : activeTab === 1
+                  ? siteSearch
+                  : activeTab === 2
+                    ? employeeSearch
+                    : activeTab === 3
+                      ? inputSearch
+                      : recentAppSearch
+            }
             onChange={(e) => {
               if (activeTab === 0) setAppSearch(e.target.value);
               else if (activeTab === 1) setSiteSearch(e.target.value);
-              else setEmployeeSearch(e.target.value);
+              else if (activeTab === 2) setEmployeeSearch(e.target.value);
+              else if (activeTab === 3) setInputSearch(e.target.value);
+              else setRecentAppSearch(e.target.value);
             }}
             slotProps={{
               input: {
@@ -1238,6 +1315,215 @@ export default function ProductivityPage() {
                       </TableCell>
                     </TableRow>
                   ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+
+        {/* Tab 3: Input Activity */}
+        {activeTab === 3 && (
+          <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <Grid container spacing={1.5}>
+              {[
+                { label: 'Total Keystrokes', value: (data?.input_activity?.summary.total_keystrokes ?? 0).toLocaleString(), color: '#2563EB' },
+                { label: 'Active Typing Time', value: fmtTypingDuration(data?.input_activity?.summary.active_typing_seconds ?? 0), color: '#0F172A' },
+                { label: 'Mouse Distance', value: `${(data?.input_activity?.summary.total_mouse_distance_px ?? 0).toLocaleString()} px`, color: '#10B981' },
+                { label: 'Mouse Clicks', value: (data?.input_activity?.summary.total_mouse_clicks ?? 0).toLocaleString(), color: '#8B5CF6' },
+                {
+                  label: 'Jiggler Detections',
+                  value: String(data?.input_activity?.summary.jiggler_events ?? 0),
+                  color: (data?.input_activity?.summary.jiggler_events ?? 0) > 0 ? '#EF4444' : '#64748B',
+                },
+              ].map((item) => (
+                <Grid key={item.label} size={{ xs: 6, sm: 4, md: 2.4 }}>
+                  <Card variant="outlined" sx={{ bgcolor: '#F8FAFC', borderColor: '#E2E8F0' }}>
+                    <CardContent sx={{ p: 1.25, '&:last-child': { pb: 1.25 } }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase' }}>
+                        {item.label}
+                      </Typography>
+                      <Typography variant="h6" sx={{ fontWeight: 800, color: item.color, fontSize: '1.1rem', mt: 0.25 }}>
+                        {item.value}
+                      </Typography>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              ))}
+            </Grid>
+
+            <Grid container spacing={2}>
+              {/* Keyboard & Mouse Activity by Application */}
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, fontSize: '0.75rem', color: '#475569' }}>
+                  Keyboard & Mouse Activity by Application
+                </Typography>
+                <TableContainer sx={{ maxHeight: 320, border: '1px solid #E2E8F0', borderRadius: 1.5 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Application</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Keystrokes</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Typing Time</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Mouse Dist</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Clicks</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {filteredInputApps.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={5} align="center" sx={{ py: 4, color: '#94A3B8', fontSize: '0.72rem' }}>
+                            No input activity metrics recorded in this timeframe.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredInputApps.map((row) => (
+                          <TableRow key={row.app_name} hover>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>
+                              {row.app_name}
+                              {row.jiggler_events > 0 && (
+                                <Chip label={`Jiggler (${row.jiggler_events})`} size="small" color="error" sx={{ ml: 1, height: 16, fontSize: '0.58rem' }} />
+                              )}
+                            </TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{row.keystroke_count.toLocaleString()}</TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{fmtTypingDuration(row.active_typing_seconds)}</TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{row.mouse_distance_px.toLocaleString()} px</TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{row.mouse_clicks.toLocaleString()}</TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Grid>
+
+              {/* Recent Input Segments */}
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, fontSize: '0.75rem', color: '#475569' }}>
+                  Recent Input Segments
+                </Typography>
+                <TableContainer sx={{ maxHeight: 320, border: '1px solid #E2E8F0', borderRadius: 1.5 }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>User / Endpoint</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>App</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Start Time</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Keys</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Mouse</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Clicks</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {filteredInputRecent.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} align="center" sx={{ py: 4, color: '#94A3B8', fontSize: '0.72rem' }}>
+                            No input segments recorded.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredInputRecent.map((seg) => (
+                          <TableRow key={seg.id} hover>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }}>
+                              <Typography sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#0F172A', lineHeight: 1.2 }}>
+                                {seg.user_identity}
+                              </Typography>
+                              {seg.hostname && (
+                                <Typography sx={{ fontSize: '0.6rem', color: '#64748B' }}>
+                                  {seg.hostname}
+                                </Typography>
+                              )}
+                            </TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>
+                              {seg.app_name}
+                              {seg.jiggler_suspected && (
+                                <Chip label="Jiggler" size="small" color="error" sx={{ ml: 0.75, height: 16, fontSize: '0.58rem' }} />
+                              )}
+                            </TableCell>
+                            <TableCell sx={{ py: 0.5, color: 'text.secondary', fontSize: '0.65rem' }}>
+                              {new Date(seg.start_time).toLocaleString()}
+                            </TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{seg.keystroke_count}</TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{seg.mouse_distance_px} px</TableCell>
+                            <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{seg.mouse_clicks}</TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Grid>
+            </Grid>
+          </Box>
+        )}
+
+        {/* Tab 4: Recent Application Logs */}
+        {activeTab === 4 && (
+          <TableContainer sx={{ maxHeight: 400 }}>
+            <Table size="small" stickyHeader>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>User / Endpoint</TableCell>
+                  <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Application</TableCell>
+                  <TableCell sx={{ py: 0.5, fontSize: '0.65rem', minWidth: 240 }}>Window Title</TableCell>
+                  <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Category</TableCell>
+                  <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Start Time</TableCell>
+                  <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Duration</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredRecentApps.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} sx={{ py: 4, textAlign: 'center', color: '#94A3B8', fontSize: '0.72rem' }}>
+                      No application logs recorded matching filters
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredRecentApps.map((log) => {
+                    const color = PRODUCTIVITY_COLORS[log.productivity_status as keyof typeof PRODUCTIVITY_COLORS] || '#F59E0B';
+                    return (
+                      <TableRow key={log.id} hover>
+                        <TableCell sx={{ py: 0.6 }}>
+                          <Typography sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#0F172A', lineHeight: 1.2 }}>
+                            {log.user_identity}
+                          </Typography>
+                          {log.hostname && (
+                            <Typography sx={{ fontSize: '0.6rem', color: '#64748B' }}>
+                              {log.hostname}
+                            </Typography>
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ py: 0.6, fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          {log.app_name}
+                        </TableCell>
+                        <TableCell sx={{ py: 0.6, fontSize: '0.7rem', color: '#334155', maxWidth: 420 }}>
+                          <Tooltip title={log.window_title || '—'} placement="top-start">
+                            <Typography sx={{ fontSize: '0.7rem', color: '#334155', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.3 }}>
+                              {log.window_title || '—'}
+                            </Typography>
+                          </Tooltip>
+                        </TableCell>
+                        <TableCell sx={{ py: 0.6, whiteSpace: 'nowrap' }}>
+                          <Chip
+                            label={log.productivity_status}
+                            size="small"
+                            sx={{
+                              height: 16,
+                              fontSize: '0.58rem',
+                              fontWeight: 700,
+                              bgcolor: `${color}15`,
+                              color: color,
+                            }}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ py: 0.6, fontSize: '0.65rem', color: '#64748B', whiteSpace: 'nowrap' }}>
+                          {new Date(log.start_time).toLocaleString()}
+                        </TableCell>
+                        <TableCell sx={{ py: 0.6, fontSize: '0.7rem', fontWeight: 600, whiteSpace: 'nowrap' }} align="right">
+                          {fmtTypingDuration(log.duration_seconds)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>

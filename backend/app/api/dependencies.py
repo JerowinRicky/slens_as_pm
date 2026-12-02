@@ -35,6 +35,8 @@ async def get_current_user(
     user = await user_repo.get_with_role(UUID(user_id))
     if user is None:
         raise credentials_exception
+    if getattr(user, "is_deleted", False):
+        raise HTTPException(status_code=401, detail="User account has been deleted")
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     return user

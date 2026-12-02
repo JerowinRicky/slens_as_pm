@@ -1,5 +1,5 @@
 use chrono::Utc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::sync::{Arc, RwLock};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use serde_json::json;
@@ -45,18 +45,19 @@ pub async fn start_event_loop(
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     
     let mut current_window: Option<ActiveWindowInfo> = None;
-    let mut window_start = Utc::now();
+    let mut window_mono = Instant::now();
     
     // Idle tracking state
     let mut is_idle = false;
-    let mut idle_start = Utc::now();
+    let mut idle_mono = Instant::now();
+    let mut idle_offset_secs: i64 = 0;
     
     // Screenshot schedule tracker
-    let mut last_screenshot = Utc::now();
+    let mut last_screenshot_mono = Instant::now();
 
     // Non-content keyboard count & mouse activity state
-    let input_flush_secs = update_interval_seconds.max(30) as i64;
-    let mut input_segment_start = Utc::now();
+    let input_flush_secs = update_interval_seconds.max(30) as u64;
+    let mut input_segment_mono = Instant::now();
     let mut seg_keystrokes: u64 = 0;
     let mut seg_typing_secs: u64 = 0;
     let mut seg_mouse_dist: u64 = 0;
@@ -90,33 +91,36 @@ pub async fn start_event_loop(
         let idle_sec = get_idle_time_seconds();
         if idle_sec >= current_idle_thresh {
             if !is_idle {
-                // User just went idle
+                // User just went idle (monotonic elapsed avoids clock-change spikes)
                 is_idle = true;
-                idle_start = now - chrono::Duration::seconds(idle_sec as i64);
+                idle_mono = Instant::now();
+                idle_offset_secs = idle_sec as i64;
                 
                 // Flush the current active window log segment
                 if let Some(ref win) = current_window {
-                    let duration = (now - window_start).num_seconds();
+                    let duration = window_mono.elapsed().as_secs() as i64;
                     if duration > 0 {
+                        let start_ts = now - chrono::Duration::seconds(duration);
                         let log = json!({
                             "user_identity": active_user,
                             "app_name": win.process_name,
                             "window_title": win.title,
                             "executable_path": win.exe_path,
-                            "start_time": window_start.to_rfc3339(),
+                            "start_time": start_ts.to_rfc3339(),
                             "end_time": now.to_rfc3339(),
                             "duration_seconds": duration
                         });
                         let _ = cache.save_log("app", &log.to_string());
                     }
 
-                    let input_dur = (now - input_segment_start).num_seconds();
+                    let input_dur = input_segment_mono.elapsed().as_secs() as i64;
                     if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
+                        let input_start_ts = now - chrono::Duration::seconds(input_dur);
                         let input_log = json!({
                             "user_identity": active_user,
                             "app_name": win.process_name,
                             "window_title": win.title,
-                            "start_time": input_segment_start.to_rfc3339(),
+                            "start_time": input_start_ts.to_rfc3339(),
                             "end_time": now.to_rfc3339(),
                             "duration_seconds": input_dur,
                             "keystroke_count": seg_keystrokes,
@@ -135,7 +139,7 @@ pub async fn start_event_loop(
                 seg_mouse_active_secs = 0;
                 seg_mouse_clicks = 0;
                 seg_jiggler_suspected = false;
-                input_segment_start = now;
+                input_segment_mono = Instant::now();
                 prev_cursor = None;
                 jiggler_detector.reset();
                 current_window = None;
@@ -143,19 +147,20 @@ pub async fn start_event_loop(
         } else if is_idle {
             // User just came back from idle state
             is_idle = false;
-            let duration = (now - idle_start).num_seconds();
+            let duration = (idle_mono.elapsed().as_secs() as i64) + idle_offset_secs;
             if duration > 0 {
+                let start_ts = now - chrono::Duration::seconds(duration);
                 let log = json!({
                     "user_identity": active_user,
-                    "start_time": idle_start.to_rfc3339(),
+                    "start_time": start_ts.to_rfc3339(),
                     "end_time": now.to_rfc3339(),
                     "duration_seconds": duration,
                     "reason": "Keyboard/Mouse Inactivity"
                 });
                 let _ = cache.save_log("idle", &log.to_string());
             }
-            window_start = now;
-            input_segment_start = now;
+            window_mono = Instant::now();
+            input_segment_mono = Instant::now();
         }
 
         // 2. Active Window Tracking & Input Metrics (only if not idle)
@@ -189,33 +194,35 @@ pub async fn start_event_loop(
             match (&current_window, &polled_window) {
                 (None, Some(new_win)) => {
                     current_window = Some(new_win.clone());
-                    window_start = now;
-                    input_segment_start = now;
+                    window_mono = Instant::now();
+                    input_segment_mono = Instant::now();
                 }
                 (Some(old_win), Some(new_win)) => {
                     if old_win.title != new_win.title || old_win.process_name != new_win.process_name {
                         // Window changed! Log the old one
-                        let duration = (now - window_start).num_seconds();
+                        let duration = window_mono.elapsed().as_secs() as i64;
                         if duration > 0 {
+                            let start_ts = now - chrono::Duration::seconds(duration);
                             let log = json!({
                                 "user_identity": active_user,
                                 "app_name": old_win.process_name,
                                 "window_title": old_win.title,
                                 "executable_path": old_win.exe_path,
-                                "start_time": window_start.to_rfc3339(),
+                                "start_time": start_ts.to_rfc3339(),
                                 "end_time": now.to_rfc3339(),
                                 "duration_seconds": duration
                             });
                             let _ = cache.save_log("app", &log.to_string());
                         }
 
-                        let input_dur = (now - input_segment_start).num_seconds();
+                        let input_dur = input_segment_mono.elapsed().as_secs() as i64;
                         if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
+                            let input_start_ts = now - chrono::Duration::seconds(input_dur);
                             let input_log = json!({
                                 "user_identity": active_user,
                                 "app_name": old_win.process_name,
                                 "window_title": old_win.title,
-                                "start_time": input_segment_start.to_rfc3339(),
+                                "start_time": input_start_ts.to_rfc3339(),
                                 "end_time": now.to_rfc3339(),
                                 "duration_seconds": input_dur,
                                 "keystroke_count": seg_keystrokes,
@@ -233,36 +240,38 @@ pub async fn start_event_loop(
                         seg_mouse_active_secs = 0;
                         seg_mouse_clicks = 0;
                         seg_jiggler_suspected = false;
-                        input_segment_start = now;
+                        input_segment_mono = Instant::now();
                         
                         // Set current to new
                         current_window = Some(new_win.clone());
-                        window_start = now;
+                        window_mono = Instant::now();
                     }
                 }
                 (Some(old_win), None) => {
                     // Current window closed/lost
-                    let duration = (now - window_start).num_seconds();
+                    let duration = window_mono.elapsed().as_secs() as i64;
                     if duration > 0 {
+                        let start_ts = now - chrono::Duration::seconds(duration);
                         let log = json!({
                             "user_identity": active_user,
                             "app_name": old_win.process_name,
                             "window_title": old_win.title,
                             "executable_path": old_win.exe_path,
-                            "start_time": window_start.to_rfc3339(),
+                            "start_time": start_ts.to_rfc3339(),
                             "end_time": now.to_rfc3339(),
                             "duration_seconds": duration
                         });
                         let _ = cache.save_log("app", &log.to_string());
                     }
 
-                    let input_dur = (now - input_segment_start).num_seconds();
+                    let input_dur = input_segment_mono.elapsed().as_secs() as i64;
                     if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
+                        let input_start_ts = now - chrono::Duration::seconds(input_dur);
                         let input_log = json!({
                             "user_identity": active_user,
                             "app_name": old_win.process_name,
                             "window_title": old_win.title,
-                            "start_time": input_segment_start.to_rfc3339(),
+                            "start_time": input_start_ts.to_rfc3339(),
                             "end_time": now.to_rfc3339(),
                             "duration_seconds": input_dur,
                             "keystroke_count": seg_keystrokes,
@@ -280,7 +289,7 @@ pub async fn start_event_loop(
                     seg_mouse_active_secs = 0;
                     seg_mouse_clicks = 0;
                     seg_jiggler_suspected = false;
-                    input_segment_start = now;
+                    input_segment_mono = Instant::now();
                     current_window = None;
                 }
                 (None, None) => {}
@@ -309,15 +318,17 @@ pub async fn start_event_loop(
                     jiggler_detector.reset();
                 }
 
-                let input_dur = (now - input_segment_start).num_seconds();
-                if input_dur >= input_flush_secs
+                let input_dur_u64 = input_segment_mono.elapsed().as_secs();
+                if input_dur_u64 >= input_flush_secs
                     && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected)
                 {
+                    let input_dur = input_dur_u64 as i64;
+                    let input_start_ts = now - chrono::Duration::seconds(input_dur);
                     let input_log = json!({
                         "user_identity": active_user,
                         "app_name": win.process_name,
                         "window_title": win.title,
-                        "start_time": input_segment_start.to_rfc3339(),
+                        "start_time": input_start_ts.to_rfc3339(),
                         "end_time": now.to_rfc3339(),
                         "duration_seconds": input_dur,
                         "keystroke_count": seg_keystrokes,
@@ -334,7 +345,7 @@ pub async fn start_event_loop(
                     seg_mouse_active_secs = 0;
                     seg_mouse_clicks = 0;
                     seg_jiggler_suspected = false;
-                    input_segment_start = now;
+                    input_segment_mono = Instant::now();
                 }
             }
         } else {
@@ -345,9 +356,9 @@ pub async fn start_event_loop(
         let do_capture = capture_screenshots.load(Ordering::Relaxed);
         let current_interval = screenshot_interval_seconds.load(Ordering::Relaxed);
         if do_capture && !is_idle {
-            let elapsed = (now - last_screenshot).num_seconds() as u64;
+            let elapsed = last_screenshot_mono.elapsed().as_secs();
             if elapsed >= current_interval {
-                last_screenshot = now;
+                last_screenshot_mono = Instant::now();
                 
                 // Spawn blocking thread for screen capture
                 let api_client_clone = api_client.clone();

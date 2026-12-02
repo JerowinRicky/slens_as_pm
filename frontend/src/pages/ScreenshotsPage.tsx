@@ -11,6 +11,7 @@ import {
   HideImage,
 } from '@mui/icons-material';
 import LoadingOverlay from '../components/LoadingOverlay';
+import { getDevices, type Device } from '../services/empApi';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
@@ -280,21 +281,43 @@ export default function ScreenshotsPage() {
   }, {});
   const users = Object.entries(userMap).sort((a, b) => b[1].count - a[1].count);
 
-  // Fetch all items once (for user list) — we use a large page_size
+  // Fetch screenshots and devices so updated custom_user_name overrides historical user_identity
   const fetchAll = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoadingInitial(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/tracking/screenshots?page=1&page_size=200`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
-      });
+      const [res, devRes] = await Promise.all([
+        fetch(`${API_BASE}/api/v1/tracking/screenshots?page=1&page_size=200`, {
+          headers: { Authorization: `Bearer ${getToken()}` },
+        }),
+        getDevices().catch(() => ({ data: [] as Device[] })),
+      ]);
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const data: ScreenshotResponse = await res.json();
-      setAllItems(data.items);
+
+      const deviceUserMap = new Map<string, string>();
+      for (const d of devRes.data || []) {
+        const preferredName = d.custom_user_name || d.status_state?.current_user;
+        if (preferredName) {
+          deviceUserMap.set(d.id, preferredName);
+        }
+      }
+
+      const normalizedItems = (data.items || []).map((item) => ({
+        ...item,
+        user_identity: deviceUserMap.get(item.device_id) || item.user_identity,
+      }));
+
+      setAllItems(normalizedItems);
       setTotal(data.total);
-      // Auto-select first user
-      if (!isRefresh && data.items.length > 0) {
-        setSelectedUser(data.items[0].user_identity);
+      if (normalizedItems.length > 0) {
+        setSelectedUser((prev) =>
+          prev && normalizedItems.some((item) => item.user_identity === prev)
+            ? prev
+            : normalizedItems[0].user_identity
+        );
+      } else {
+        setSelectedUser(null);
       }
     } catch (e) {
       console.error(e);

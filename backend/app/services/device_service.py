@@ -1,35 +1,41 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
 from uuid import UUID
 from fastapi import HTTPException, status
 import jwt
 
 from app.repositories.device_repository import DeviceRepository
 from app.schemas.device import DeviceRegister, DeviceApprove
-from app.models.device import Device, Policy
+from app.models.device import Device, Policy, AgentBuild, AgentConfig
 from app.models.user import Organization, Team
-from app.auth.jwt import verify_enrollment_token, create_access_token
+from app.auth.jwt import decode_enrollment_token, create_access_token
 from app.core.config import settings
+import app.audit as audit
 
 class DeviceService:
     def __init__(self, db: AsyncSession):
         self.device_repo = DeviceRepository(db)
 
     async def register_device(self, register_in: DeviceRegister) -> Device:
-        from sqlalchemy import select
-        from app.models.user import Organization
+        db = self.device_repo.db
 
-        org_id = None
-        # Validate enrollment token to find associated Organization ID
+        org_id: Optional[UUID] = None
+        build_id_str: Optional[str] = None
         if register_in.enrollment_token:
-            org_id_str = verify_enrollment_token(register_in.enrollment_token)
-            if org_id_str:
+            token_data = decode_enrollment_token(register_in.enrollment_token)
+            if token_data:
                 try:
-                    token_org_uuid = UUID(org_id_str)
-                    token_org = await self.device_repo.db.get(Organization, token_org_uuid)
+                    token_org_uuid = UUID(token_data["org_id"])
+                    # Lock the organization row to serialize concurrent enrollments and avoid quota races
+                    org_res = await db.execute(
+                        select(Organization).where(Organization.id == token_org_uuid).with_for_update()
+                    )
+                    token_org = org_res.scalar_one_or_none()
                     if token_org:
                         org_id = token_org.id
+                        build_id_str = token_data.get("build_id")
                 except ValueError:
                     pass
 
@@ -40,21 +46,128 @@ class DeviceService:
                 detail="Invalid or missing enrollment token. A valid organization enrollment token is required to register a device."
             )
 
+        agent_build: Optional[AgentBuild] = None
+        if build_id_str:
+            try:
+                build_uuid = UUID(build_id_str)
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid agent build identifier in enrollment token."
+                )
+            build_res = await db.execute(
+                select(AgentBuild)
+                .where(AgentBuild.id == build_uuid, AgentBuild.organization_id == org_id)
+                .with_for_update()
+            )
+            agent_build = build_res.scalar_one_or_none()
+            if not agent_build:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="This agent installer build is no longer recognized by the server. Please download a new build."
+                )
+
+        cfg_res = await db.execute(
+            select(AgentConfig).where(AgentConfig.organization_id == org_id).with_for_update()
+        )
+        agent_config = cfg_res.scalar_one_or_none()
+
         # Check if device already registered for any organization (by MAC address)
         device = await self.device_repo.get_by_mac_any_org(register_in.mac_address)
+
+        needs_org_slot = (
+            (device is None)
+            or (device.status == "Deleted")
+            or (device.organization_id != org_id)
+        )
+        needs_build_slot = (
+            (agent_build is not None)
+            and (
+                (device is None)
+                or (device.status == "Deleted")
+                or (device.organization_id != org_id)
+                or (device.build_id != agent_build.id)
+            )
+        )
+
+        # 1. Enforce per-build device limit (Pending + Approved + Blocked count; Deleted frees a slot)
+        if needs_build_slot and agent_build.max_devices is not None:
+            build_count_res = await db.execute(
+                select(func.count(Device.id)).where(
+                    Device.build_id == agent_build.id,
+                    Device.status != "Deleted",
+                )
+            )
+            build_count = int(build_count_res.scalar() or 0)
+            if build_count >= agent_build.max_devices:
+                await audit.record(
+                    db,
+                    user_id=None,
+                    action="DEVICE_REGISTER_LIMIT_REACHED",
+                    entity_affected="AgentBuild",
+                    details={
+                        "scope": "build",
+                        "build_id": str(agent_build.id),
+                        "organization_id": str(org_id),
+                        "active_devices": build_count,
+                        "max_devices": agent_build.max_devices,
+                        "hostname": register_in.hostname,
+                        "mac_address": register_in.mac_address,
+                    },
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Device limit reached for this agent installer ({build_count}/{agent_build.max_devices} devices used). Contact your Super Admin."
+                )
+
+        # 2. Enforce organization-wide device limit (prevents bypassing via multiple builds)
+        if needs_org_slot and agent_config and agent_config.max_devices is not None:
+            org_count_res = await db.execute(
+                select(func.count(Device.id)).where(
+                    Device.organization_id == org_id,
+                    Device.status != "Deleted",
+                )
+            )
+            org_count = int(org_count_res.scalar() or 0)
+            if org_count >= agent_config.max_devices:
+                await audit.record(
+                    db,
+                    user_id=None,
+                    action="DEVICE_REGISTER_LIMIT_REACHED",
+                    entity_affected="Organization",
+                    details={
+                        "scope": "organization",
+                        "build_id": str(agent_build.id) if agent_build else None,
+                        "organization_id": str(org_id),
+                        "active_devices": org_count,
+                        "max_devices": agent_config.max_devices,
+                        "hostname": register_in.hostname,
+                        "mac_address": register_in.mac_address,
+                    },
+                )
+                await db.commit()
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Organization device limit reached ({org_count}/{agent_config.max_devices} devices used). Remove an existing device or ask your Super Admin to increase the limit."
+                )
+
         if device:
-            # If already registered, update version, hardware info, and re-assign organization
+            # If already registered, update version, hardware info, and organization/build linkage
             update_data = register_in.model_dump(exclude={"enrollment_token"})
             update_data["organization_id"] = org_id
+            if agent_build is not None:
+                update_data["build_id"] = agent_build.id
             if device.status == "Deleted":
                 update_data["status"] = "Pending"
             device = await self.device_repo.update(device, update_data)
-            await self.device_repo.db.commit()
+            await db.commit()
             return await self.device_repo.get_with_status(device.id)
 
         # Create new device with status "Pending"
         device_data = register_in.model_dump(exclude={"enrollment_token"})
         device_data["organization_id"] = org_id
+        device_data["build_id"] = agent_build.id if agent_build else None
         device_data["status"] = "Pending"
         
         new_device = await self.device_repo.create(device_data)
@@ -66,7 +179,7 @@ class DeviceService:
             public_ip=None
         )
 
-        await self.device_repo.db.commit()
+        await db.commit()
         return await self.device_repo.get_with_status(new_device.id)
 
     async def authenticate_agent(self, device_id: UUID, mac_address: str) -> str:

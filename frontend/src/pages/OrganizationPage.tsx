@@ -4,15 +4,17 @@ import {
   TextField, Button, Snackbar, Alert, Grid, Select,
   InputLabel, FormControl, Tabs, Tab, type SelectChangeEvent,
   Table, TableHead, TableRow, TableCell, TableBody, TableContainer,
-  Switch, Tooltip,
+  Switch, Tooltip, IconButton, Dialog, DialogTitle, DialogContent,
+  DialogActions, Skeleton,
 } from '@mui/material';
 import {
   Add, Business, PersonAdd, People, History, Security,
+  DeleteOutlined, Close,
 } from '@mui/icons-material';
 import {
   getOrganizations, createOrganization,
-  registerUser, getOrgUsers, setUserStatus, getCustomRoles,
-  getErrorMessage, type Organization,
+  registerUser, getOrgUsers, setUserStatus, deleteUser, getDeletedUsers,
+  getCustomRoles, getErrorMessage, type Organization,
   type UserAccount, type CustomRole, getAuditLogs, type AuditLog,
 } from '../services/empApi';
 import { useAuth } from '../context/AuthContext';
@@ -75,6 +77,11 @@ export default function OrganizationPage() {
     role: 'Employee', organization_id: '', custom_role_id: '',
   });
   const [savingUser, setSavingUser] = useState(false);
+  const [userToDelete, setUserToDelete] = useState<UserAccount | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [deletedHistoryOpen, setDeletedHistoryOpen] = useState(false);
+  const [deletedUsers, setDeletedUsers] = useState<UserAccount[]>([]);
+  const [loadingDeletedUsers, setLoadingDeletedUsers] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -141,6 +148,34 @@ export default function OrganizationPage() {
       setSnack({ msg: `User ${!currentActive ? 'activated' : 'deactivated'}.`, severity: 'success' });
     } catch (e) {
       setSnack({ msg: getErrorMessage(e), severity: 'error' });
+    }
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    setDeletingUser(true);
+    try {
+      await deleteUser(userToDelete.id);
+      setOrgUsers(prev => prev.filter(u => u.id !== userToDelete.id));
+      setSnack({ msg: 'User deleted and moved to history.', severity: 'success' });
+      setUserToDelete(null);
+    } catch (e) {
+      setSnack({ msg: getErrorMessage(e), severity: 'error' });
+    } finally {
+      setDeletingUser(false);
+    }
+  };
+
+  const handleOpenDeletedHistory = async () => {
+    setDeletedHistoryOpen(true);
+    setLoadingDeletedUsers(true);
+    try {
+      const res = await getDeletedUsers();
+      setDeletedUsers(res.data);
+    } catch (e) {
+      setSnack({ msg: getErrorMessage(e), severity: 'error' });
+    } finally {
+      setLoadingDeletedUsers(false);
     }
   };
 
@@ -230,7 +265,7 @@ export default function OrganizationPage() {
       {tab === USER_TAB && (
         <Grid container spacing={2}>
           {/* Create user form */}
-          <Grid size={{ xs: 12, md: 5 }}>
+          <Grid size={{ xs: 12, md: 4 }}>
             <Card sx={{ borderRadius: 2 }}>
               <CardContent sx={{ p: 2 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 2 }}>Register User</Typography>
@@ -302,23 +337,52 @@ export default function OrganizationPage() {
           </Grid>
 
           {/* User list */}
-          <Grid size={{ xs: 12, md: 7 }}>
-            <Typography variant="subtitle2" sx={{ mb: 1.5, fontWeight: 700, color: 'text.secondary' }}>
-              {isSuperAdmin ? 'All Users' : 'Users in Organization'} ({orgUsers.length})
-            </Typography>
-            {orgUsers.length === 0 ? <EmptyList text="No users found." /> : (
-              <Card sx={{ borderRadius: 2 }}>
-                <TableContainer>
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        {['Name', 'Email', 'Role', 'Organization', 'Custom Role', 'Status', 'Toggle'].map(h => (
-                          <TableCell key={h} sx={{ fontSize: '0.7rem', fontWeight: 700, color: 'text.secondary', py: 1 }}>{h}</TableCell>
-                        ))}
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {orgUsers.map(u => {
+          {(() => {
+            const visibleUsers = isSuperAdmin
+              ? orgUsers
+              : orgUsers.filter(u => u.role !== 'SuperAdmin');
+            return (
+              <Grid size={{ xs: 12, md: 8 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                    {isSuperAdmin ? 'All Users' : 'Users in Organization'} ({visibleUsers.length})
+                  </Typography>
+                  <Tooltip title="Deleted Users History">
+                    <IconButton
+                      aria-label="Deleted Users History"
+                      onClick={handleOpenDeletedHistory}
+                      size="small"
+                      sx={{
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '8px',
+                        p: 0.6,
+                        color: 'text.secondary',
+                        '&:hover': { borderColor: '#EF4444', color: '#EF4444', bgcolor: 'rgba(239,68,68,0.04)' },
+                      }}
+                    >
+                      <DeleteOutlined fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                </Box>
+                {visibleUsers.length === 0 ? <EmptyList text="No users found." /> : (
+                  <Card sx={{ borderRadius: 2 }}>
+                    <TableContainer sx={{ overflowX: 'visible' }}>
+                      <Table size="small" sx={{ width: '100%' }}>
+                        <TableHead>
+                          <TableRow>
+                            {['User', 'Role', 'Organization', 'Custom Role', 'Status', 'Actions'].map((h, idx) => (
+                              <TableCell
+                                key={h}
+                                align={idx === 5 ? 'right' : 'left'}
+                                sx={{ fontSize: '0.7rem', fontWeight: 700, color: 'text.secondary', py: 1, px: 1.25, whiteSpace: 'nowrap' }}
+                              >
+                                {h}
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {visibleUsers.map(u => {
                         const roleStyle = ROLE_COLOR[u.role] ?? { color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' };
                         const customRole = customRoles.find(r => r.id === u.custom_role_id);
                         const isSelf = u.id === user?.id;
@@ -327,24 +391,28 @@ export default function OrganizationPage() {
                           : (isAdmin ? (u.role !== 'SuperAdmin' && u.role !== 'Admin') : false);
                         return (
                           <TableRow key={u.id} hover sx={{ opacity: u.is_active ? 1 : 0.5 }}>
-                            <TableCell sx={{ fontSize: '0.78rem', fontWeight: 600 }}>
-                              {u.first_name} {u.last_name}
+                            <TableCell sx={{ px: 1.25, py: 0.9, maxWidth: 220 }}>
+                              <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, lineHeight: 1.25 }}>
+                                {u.first_name} {u.last_name}
+                              </Typography>
+                              <Typography sx={{ fontSize: '0.68rem', color: 'text.secondary', overflowWrap: 'anywhere' }}>
+                                {u.email}
+                              </Typography>
                             </TableCell>
-                            <TableCell sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>{u.email}</TableCell>
-                            <TableCell>
+                            <TableCell sx={{ px: 1.25, py: 0.9, whiteSpace: 'nowrap' }}>
                               <Chip label={u.role} size="small"
                                 sx={{ bgcolor: roleStyle.bg, color: roleStyle.color, fontWeight: 700, fontSize: '0.62rem', border: `1px solid ${roleStyle.color}30` }} />
                             </TableCell>
-                            <TableCell sx={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                            <TableCell sx={{ px: 1.25, py: 0.9, fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
                               {u.organization_name || organizations.find(o => o.id === u.organization_id)?.name || '—'}
                             </TableCell>
-                            <TableCell sx={{ fontSize: '0.7rem', color: 'text.secondary' }}>
+                            <TableCell sx={{ px: 1.25, py: 0.9, fontSize: '0.7rem', color: 'text.secondary' }}>
                               {customRole ? (
                                 <Chip label={customRole.name} size="small"
                                   sx={{ bgcolor: '#F1F5F9', fontSize: '0.62rem', color: 'text.secondary' }} />
                               ) : '—'}
                             </TableCell>
-                            <TableCell>
+                            <TableCell sx={{ px: 1.25, py: 0.9, whiteSpace: 'nowrap' }}>
                               <Chip
                                   label={u.is_active ? 'Active' : 'Inactive'}
                                   size="small"
@@ -355,31 +423,47 @@ export default function OrganizationPage() {
                                   }}
                               />
                             </TableCell>
-                            <TableCell>
-                              <Tooltip title={isSelf ? 'Cannot modify your own account' : !canModify ? 'Insufficient permissions' : u.is_active ? 'Deactivate user' : 'Activate user'}>
-                                <span>
-                                  <Switch
-                                    size="small"
-                                    checked={u.is_active}
-                                    disabled={!canModify}
-                                    onChange={() => handleToggleUser(u.id, u.is_active)}
-                                    sx={{
-                                      '& .MuiSwitch-switchBase.Mui-checked': { color: '#10B981' },
-                                      '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: '#10B981' },
-                                    }}
-                                  />
-                                </span>
-                              </Tooltip>
+                            <TableCell align="right" sx={{ px: 1.25, py: 0.9, whiteSpace: 'nowrap' }}>
+                              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                                <Tooltip title={isSelf ? 'Cannot modify your own account' : !canModify ? 'Insufficient permissions' : u.is_active ? 'Deactivate user' : 'Activate user'}>
+                                  <span>
+                                    <Switch
+                                      size="small"
+                                      checked={u.is_active}
+                                      disabled={!canModify}
+                                      onChange={() => handleToggleUser(u.id, u.is_active)}
+                                      sx={{
+                                        '& .MuiSwitch-switchBase.Mui-checked': { color: '#10B981' },
+                                        '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: '#10B981' },
+                                      }}
+                                    />
+                                  </span>
+                                </Tooltip>
+                                <Tooltip title={isSelf ? 'Cannot delete your own account' : !canModify ? 'Insufficient permissions' : 'Delete user'}>
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      color="error"
+                                      disabled={!canModify}
+                                      onClick={() => setUserToDelete(u)}
+                                    >
+                                      <DeleteOutlined fontSize="small" />
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              </Box>
                             </TableCell>
                           </TableRow>
                         );
                       })}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Card>
-            )}
-          </Grid>
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  </Card>
+                )}
+              </Grid>
+            );
+          })()}
         </Grid>
       )}
 
@@ -511,6 +595,116 @@ export default function OrganizationPage() {
           </CardContent>
         </Card>
       )}
+
+      {/* Delete User Confirmation Dialog */}
+      {userToDelete && (
+        <Dialog open onClose={() => !deletingUser && setUserToDelete(null)} maxWidth="xs" fullWidth>
+          <DialogTitle sx={{ fontWeight: 700, color: '#0F172A' }}>Delete User</DialogTitle>
+          <DialogContent dividers>
+            <Typography variant="body2">
+              Are you sure you want to delete{' '}
+              <strong>{userToDelete.first_name} {userToDelete.last_name}</strong> ({userToDelete.email})?
+              They will no longer be able to sign in and will appear in Deleted Users history.
+            </Typography>
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button onClick={() => setUserToDelete(null)} disabled={deletingUser}>Cancel</Button>
+            <Button
+              variant="contained"
+              color="error"
+              onClick={handleConfirmDeleteUser}
+              disabled={deletingUser}
+            >
+              {deletingUser ? 'Deleting…' : 'Delete User'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+
+      {/* Deleted Users History Dialog */}
+      <Dialog open={deletedHistoryOpen} onClose={() => setDeletedHistoryOpen(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <DeleteOutlined color="error" />
+            <Typography variant="h6" component="div" sx={{ fontWeight: 700 }}>
+              Deleted Users History
+            </Typography>
+            <Chip label={deletedUsers.length} size="small" sx={{ ml: 1, fontWeight: 700 }} />
+          </Box>
+          <IconButton aria-label="close" onClick={() => setDeletedHistoryOpen(false)} sx={{ color: 'text.secondary' }}>
+            <Close />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ p: 0 }}>
+          {loadingDeletedUsers ? (
+            <Box sx={{ p: 3 }}>
+              {[...Array(4)].map((_, i) => (
+                <Skeleton key={i} height={45} sx={{ mb: 1 }} />
+              ))}
+            </Box>
+          ) : (() => {
+            const visibleDeleted = isSuperAdmin
+              ? deletedUsers
+              : deletedUsers.filter(u => u.role !== 'SuperAdmin');
+            if (visibleDeleted.length === 0) {
+              return (
+                <Box sx={{ py: 6, textAlign: 'center' }}>
+                  <Typography color="text.secondary">No deleted users found in history.</Typography>
+                </Box>
+              );
+            }
+            return (
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow sx={{ bgcolor: '#F8FAFC' }}>
+                      {['Name', 'Email', 'Role', 'Organization', 'Deleted At', 'Status'].map(h => (
+                        <TableCell key={h} sx={{ fontWeight: 700, fontSize: '0.72rem', color: 'text.secondary' }}>{h}</TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {visibleDeleted.map(u => {
+                      const roleStyle = ROLE_COLOR[u.role] ?? { color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' };
+                      return (
+                        <TableRow key={u.id} hover>
+                          <TableCell sx={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                            {u.first_name} {u.last_name}
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.72rem', color: 'text.secondary' }}>{u.email}</TableCell>
+                          <TableCell>
+                            <Chip
+                              label={u.role}
+                              size="small"
+                              sx={{ bgcolor: roleStyle.bg, color: roleStyle.color, fontWeight: 700, fontSize: '0.62rem', border: `1px solid ${roleStyle.color}30` }}
+                            />
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                            {u.organization_name || organizations.find(o => o.id === u.organization_id)?.name || '—'}
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.72rem', color: 'text.secondary' }}>
+                            {u.deleted_at ? new Date(u.deleted_at).toLocaleString() : '—'}
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              label="Deleted"
+                              size="small"
+                              sx={{ bgcolor: 'rgba(239,68,68,0.12)', color: '#EF4444', fontWeight: 700, fontSize: '0.62rem' }}
+                            />
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            );
+          })()}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button variant="outlined" onClick={() => setDeletedHistoryOpen(false)}>Close</Button>
+        </DialogActions>
+      </Dialog>
 
       <Snackbar
         open={!!snack.msg}

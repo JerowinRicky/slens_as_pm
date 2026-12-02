@@ -3,7 +3,7 @@ from sqlalchemy import select, update, func
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.repositories.base_repository import BaseRepository
 from app.models.user import User, RefreshToken, Session, Organization, Department, Team, CustomRole
@@ -48,7 +48,7 @@ class UserRepository(BaseRepository[User]):
         query = (
             select(User)
             .options(selectinload(User.custom_role), selectinload(User.organization))
-            .where(User.organization_id == org_id)
+            .where(User.organization_id == org_id, User.is_deleted == False)
             .order_by(User.created_at.desc())
         )
         result = await self.db.execute(query)
@@ -58,10 +58,41 @@ class UserRepository(BaseRepository[User]):
         query = (
             select(User)
             .options(selectinload(User.custom_role), selectinload(User.organization))
+            .where(User.is_deleted == False)
             .order_by(User.created_at.desc())
         )
         result = await self.db.execute(query)
         return list(result.scalars().all())
+
+    async def list_deleted_users_by_org(self, org_id: UUID) -> List[User]:
+        query = (
+            select(User)
+            .options(selectinload(User.custom_role), selectinload(User.organization))
+            .where(User.organization_id == org_id, User.is_deleted == True)
+            .order_by(User.deleted_at.desc(), User.updated_at.desc())
+        )
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
+
+    async def list_all_deleted_users(self) -> List[User]:
+        query = (
+            select(User)
+            .options(selectinload(User.custom_role), selectinload(User.organization))
+            .where(User.is_deleted == True)
+            .order_by(User.deleted_at.desc(), User.updated_at.desc())
+        )
+        result = await self.db.execute(query)
+        return list(result.scalars().all())
+
+    async def soft_delete_user(self, user_id: UUID) -> Optional[User]:
+        user = await self.db.get(User, user_id)
+        if user:
+            user.is_deleted = True
+            user.is_active = False
+            user.deleted_at = datetime.now(timezone.utc)
+            self.db.add(user)
+            await self.db.flush()
+        return user
 
     async def set_active(self, user_id: UUID, is_active: bool) -> Optional[User]:
         user = await self.db.get(User, user_id)
@@ -156,7 +187,7 @@ class UserRepository(BaseRepository[User]):
         return True
 
     async def count_users_with_role(self, role_id: UUID) -> int:
-        query = select(func.count()).where(User.custom_role_id == role_id)
+        query = select(func.count()).where(User.custom_role_id == role_id, User.is_deleted == False)
         result = await self.db.execute(query)
         return result.scalar_one()
 

@@ -24,7 +24,7 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 use crate::config::Config;
 use crate::cache::sqlite_cache::SqliteCache;
-use crate::network::client::{ApiClient, AuthError};
+use crate::network::client::{ApiClient, AuthError, RegisterError};
 use crate::network::sync::start_sync_worker;
 use crate::core::inventory::get_system_inventory;
 use crate::core::browser_bridge::start_browser_ws_bridge;
@@ -247,7 +247,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         }
                         id
                     }
-                    Err(e) => {
+                    Err(RegisterError::LimitReached(msg)) => {
+                        error!("Enrollment rejected (device limit reached): {}. Removing startup registration and exiting.", msg);
+                        let _ = remove_startup_registration();
+                        #[cfg(target_os = "windows")]
+                        show_message_box(
+                            "SAMPAT Agent - Device Limit Reached",
+                            &format!("{}\n\nThe agent cannot be enrolled on this device and will now stop.", msg),
+                            true,
+                        );
+                        return Err(format!("Device limit reached: {}", msg).into());
+                    }
+                    Err(RegisterError::Other(e)) => {
                         error!("Enrollment failed: {}. Retrying in 10s...", e);
                         sleep(Duration::from_secs(10)).await;
                         continue;
@@ -666,7 +677,7 @@ fn ensure_startup_registration() -> Result<(), Box<dyn Error>> { Ok(()) }
 
 #[cfg(target_os = "windows")]
 fn remove_startup_registration() -> Result<(), Box<dyn Error>> {
-    std::process::Command::new("reg")
+    let _ = std::process::Command::new("reg")
         .creation_flags(CREATE_NO_WINDOW)
         .args(&[
             "delete",
@@ -674,7 +685,16 @@ fn remove_startup_registration() -> Result<(), Box<dyn Error>> {
             "/v", "EMPAgent",
             "/f",
         ])
-        .status()?;
+        .status();
+    let _ = std::process::Command::new("reg")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&[
+            "delete",
+            "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            "/v", "EMPAgent",
+            "/f",
+        ])
+        .status();
     Ok(())
 }
 

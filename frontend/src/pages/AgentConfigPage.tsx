@@ -8,20 +8,23 @@ import {
 } from '@mui/material';
 import {
   Build, Download, Email, ContentCopy, CheckCircle,
-  CloudDone, Computer, Send, History, Close
+  CloudDone, Computer, Send, History, Close, Save
 } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
 import {
   getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail,
   getOrgUsers, getAgentBuildHistory, getLatestAgentBuild, getAgentBuildConfig,
+  getAgentDeviceLimit, updateAgentDeviceLimit,
   type Organization, type UserAccount, type AgentBuildResult
 } from '../services/empApi';
+import LoadingOverlay from '../components/LoadingOverlay';
 
 export default function AgentConfigPage() {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'SuperAdmin';
 
   // Organizations
+  const [loading, setLoading] = useState(true);
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState<string>('');
   const [enrollmentToken, setEnrollmentToken] = useState<string>('');
@@ -42,6 +45,9 @@ export default function AgentConfigPage() {
   const [keyboardTrackedAppsInput, setKeyboardTrackedAppsInput] = useState('');
   const [trackMouseMovement, setTrackMouseMovement] = useState(false);
   const [detectMouseJiggler, setDetectMouseJiggler] = useState(false);
+  const [maxDevicesInput, setMaxDevicesInput] = useState<string>('');
+  const [savingLimit, setSavingLimit] = useState(false);
+  const [limitFeedback, setLimitFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [compileBinary, setCompileBinary] = useState(false);
   const [buildMode, setBuildMode] = useState<'debug' | 'release'>('debug');
   const [showLogDialog, setShowLogDialog] = useState(false);
@@ -74,13 +80,36 @@ export default function AgentConfigPage() {
   }, []);
 
   useEffect(() => {
-    if (selectedOrgId) {
-      loadEnrollmentToken(selectedOrgId);
-      loadOrgUsers();
-      loadSavedConfig(selectedOrgId);
-      loadLatestBuild(selectedOrgId);
-    }
+    if (!selectedOrgId) return;
+    let active = true;
+    const loadOrgData = async () => {
+      setLoading(true);
+      await Promise.allSettled([
+        loadEnrollmentToken(selectedOrgId),
+        loadOrgUsers(),
+        loadSavedConfig(selectedOrgId),
+        loadDeviceLimitStatus(selectedOrgId),
+        loadLatestBuild(selectedOrgId),
+      ]);
+      if (active) {
+        setLoading(false);
+      }
+    };
+    loadOrgData();
+    return () => {
+      active = false;
+    };
   }, [selectedOrgId]);
+
+  const loadDeviceLimitStatus = async (orgId: string) => {
+    try {
+      setLimitFeedback(null);
+      const res = await getAgentDeviceLimit(orgId);
+      setMaxDevicesInput(res.data.max_devices != null ? String(res.data.max_devices) : '');
+    } catch {
+      // Ignore fallback
+    }
+  };
 
   const loadSavedConfig = async (orgId: string) => {
     try {
@@ -96,6 +125,9 @@ export default function AgentConfigPage() {
         setKeyboardTrackedAppsInput((res.data.keyboard_tracked_apps || []).join(', '));
         setTrackMouseMovement(!!res.data.track_mouse_movement);
         setDetectMouseJiggler(!!res.data.detect_mouse_jiggler);
+        if (res.data.max_devices !== undefined) {
+          setMaxDevicesInput(res.data.max_devices != null ? String(res.data.max_devices) : '');
+        }
       } else {
         setBackendUrl(defaultBackend);
         setUpdateInterval(60);
@@ -136,6 +168,7 @@ export default function AgentConfigPage() {
   };
 
   const loadOrganizations = async () => {
+    setLoading(true);
     try {
       const res = await getOrganizations();
       setOrgs(res.data);
@@ -145,9 +178,12 @@ export default function AgentConfigPage() {
           ? res.data[0].id
           : (res.data.find(o => o.id === user?.organization_id)?.id || res.data[0].id);
         setSelectedOrgId(initialOrg);
+      } else {
+        setLoading(false);
       }
     } catch (err) {
       console.error('Failed to load organizations', err);
+      setLoading(false);
     }
   };
 
@@ -176,12 +212,64 @@ export default function AgentConfigPage() {
     setTimeout(() => setTokenCopied(false), 2500);
   };
 
+  const parseMaxDevicesValue = (): number | null | 'invalid' => {
+    const trimmed = maxDevicesInput.trim();
+    if (!trimmed) return null;
+    const parsed = Number(trimmed);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      return 'invalid';
+    }
+    return parsed;
+  };
+
+  const handleSaveDeviceLimit = async () => {
+    if (!isSuperAdmin || !selectedOrgId) return;
+    const parsed = parseMaxDevicesValue();
+    if (parsed === 'invalid') {
+      setLimitFeedback({ type: 'error', text: 'Max devices must be a whole number of at least 1, or leave blank for unlimited.' });
+      return;
+    }
+    setSavingLimit(true);
+    setLimitFeedback(null);
+    try {
+      const res = await updateAgentDeviceLimit({
+        organization_id: selectedOrgId,
+        max_devices: parsed,
+      });
+      setMaxDevicesInput(res.data.max_devices != null ? String(res.data.max_devices) : '');
+      setLimitFeedback({
+        type: 'success',
+        text: res.data.max_devices != null
+          ? `Device limit saved (${res.data.max_devices} devices max for new builds & org cap).`
+          : 'Device limit cleared (unlimited).',
+      });
+    } catch (err: any) {
+      setLimitFeedback({
+        type: 'error',
+        text: err.response?.data?.detail || 'Failed to update device limit.',
+      });
+    } finally {
+      setSavingLimit(false);
+    }
+  };
+
   const handleBuildAgent = async () => {
     setBuilding(true);
     setBuildError('');
     setBuildResult(null);
 
     try {
+      let parsedMaxDevices: number | null | undefined = undefined;
+      if (isSuperAdmin) {
+        const checked = parseMaxDevicesValue();
+        if (checked === 'invalid') {
+          setBuildError('Max devices limit must be a whole number >= 1, or leave blank for unlimited.');
+          setBuilding(false);
+          return;
+        }
+        parsedMaxDevices = checked;
+      }
+
       setBuildStep('Validating organization enrollment token...');
       await new Promise(r => setTimeout(r, 200));
 
@@ -208,6 +296,7 @@ export default function AgentConfigPage() {
         keyboard_tracked_apps: parsedTrackedApps,
         track_mouse_movement: trackMouseMovement,
         detect_mouse_jiggler: detectMouseJiggler,
+        ...(isSuperAdmin ? { max_devices: parsedMaxDevices } : {}),
         compile_binary: compileBinary,
         build_mode: buildMode,
       });
@@ -216,6 +305,7 @@ export default function AgentConfigPage() {
       if (res.data.config_summary?.backend_url) {
         setBackendUrl(res.data.config_summary.backend_url);
       }
+      loadDeviceLimitStatus(selectedOrgId);
       setBuildStep('Build completed successfully!');
     } catch (err: any) {
       setBuildError(err.response?.data?.detail || 'Failed to build agent package. Ensure Cargo is available and backend is restarted.');
@@ -339,7 +429,16 @@ export default function AgentConfigPage() {
   const selectedOrg = orgs.find(o => o.id === selectedOrgId);
 
   return (
-    <Box sx={{ p: 2 }}>
+    <Box
+      sx={{
+        p: 2,
+        position: 'relative',
+        minHeight: loading ? '80vh' : undefined,
+        height: loading ? '80vh' : undefined,
+        overflow: loading ? 'hidden' : undefined,
+      }}
+    >
+      {loading && <LoadingOverlay message="Loading agent configuration..." />}
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
@@ -518,6 +617,47 @@ export default function AgentConfigPage() {
 
                 <Grid size={{ xs: 12 }}>
                   <Box sx={{ mt: 1, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1.5 }}>
+                      Device Installation Limit
+                    </Typography>
+
+                    {limitFeedback && (
+                      <Alert severity={limitFeedback.type} sx={{ mb: 1.5, py: 0.25, fontSize: '0.75rem' }}>
+                        {limitFeedback.text}
+                      </Alert>
+                    )}
+
+                    <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+                      <TextField
+                        label="Max Allowed Devices"
+                        type="number"
+                        size="small"
+                        fullWidth
+                        disabled={!isSuperAdmin}
+                        placeholder="Leave blank for unlimited"
+                        slotProps={{ htmlInput: { min: 1, step: 1 } }}
+                        value={maxDevicesInput}
+                        onChange={(e) => setMaxDevicesInput(e.target.value)}
+                        sx={{ bgcolor: isSuperAdmin ? '#FFFFFF' : '#F1F5F9' }}
+                      />
+                      {isSuperAdmin && (
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          disabled={savingLimit || !selectedOrgId}
+                          onClick={handleSaveDeviceLimit}
+                          startIcon={savingLimit ? <CircularProgress size={14} /> : <Save sx={{ fontSize: 16 }} />}
+                          sx={{ px: 1.5, py: 0.6, minWidth: 0, flexShrink: 0, fontSize: '0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}
+                        >
+                          Save Limit
+                        </Button>
+                      )}
+                    </Box>
+                  </Box>
+                </Grid>
+
+                <Grid size={{ xs: 12 }}>
+                  <Box sx={{ mt: 1, p: 2, bgcolor: '#F8FAFC', borderRadius: 2, border: '1px solid #E2E8F0' }}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A', mb: 1 }}>
                       Input Activity & Anti-Idle Telemetry
                     </Typography>
@@ -682,8 +822,14 @@ export default function AgentConfigPage() {
                   <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 0.5 }}>
                     <strong>Size:</strong> {(buildResult.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
                   </Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 2 }}>
+                  <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 0.5 }}>
                     <strong>Organization:</strong> {buildResult.organization_name}
+                  </Typography>
+                  <Typography variant="body2" sx={{ fontSize: '0.75rem', mb: 2 }}>
+                    <strong>Install Quota:</strong>{' '}
+                    {buildResult.max_devices != null
+                      ? `${buildResult.enrolled_devices ?? 0} / ${buildResult.max_devices} devices used`
+                      : `${buildResult.enrolled_devices ?? 0} installed (Unlimited)`}
                   </Typography>
 
                   {buildResult.was_compiled && (
@@ -950,6 +1096,7 @@ export default function AgentConfigPage() {
                     <TableCell sx={{ fontWeight: 700 }}>Build Date & Time</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Organization</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Package / Size</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Install Quota</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Target Server</TableCell>
                     <TableCell sx={{ fontWeight: 700, textAlign: 'center' }}>Actions</TableCell>
                   </TableRow>
@@ -975,6 +1122,23 @@ export default function AgentConfigPage() {
                         <Typography variant="caption" color="text.secondary">
                           {(b.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
                         </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={
+                            b.max_devices != null
+                              ? `${b.enrolled_devices ?? 0} / ${b.max_devices}`
+                              : `${b.enrolled_devices ?? 0} / ∞`
+                          }
+                          color={
+                            b.max_devices != null && (b.enrolled_devices ?? 0) >= b.max_devices
+                              ? 'error'
+                              : 'default'
+                          }
+                          variant="outlined"
+                          sx={{ fontSize: '0.72rem', fontWeight: 600 }}
+                        />
                       </TableCell>
                       <TableCell>
                         <Typography variant="caption" sx={{ fontFamily: 'monospace', display: 'block' }}>

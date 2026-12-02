@@ -12,6 +12,7 @@ import {
   getMailTemplates, updateMailTemplates,
   type MailConfig, type MailTemplatesConfig
 } from '../services/empApi';
+import LoadingOverlay from '../components/LoadingOverlay';
 
 const DEFAULT_TEMPLATES: MailTemplatesConfig = {
   agent_invitation: {
@@ -194,16 +195,17 @@ export default function SettingsPage() {
     setTemplateError('');
   };
 
-  if (loading) {
-    return (
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-        <CircularProgress size={32} />
-      </Box>
-    );
-  }
-
   return (
-    <Box sx={{ p: 2 }}>
+    <Box
+      sx={{
+        p: 2,
+        position: 'relative',
+        minHeight: loading ? '80vh' : undefined,
+        height: loading ? '80vh' : undefined,
+        overflow: loading ? 'hidden' : undefined,
+      }}
+    >
+      {loading && <LoadingOverlay message="Loading system settings..." />}
       {/* Header */}
       <Box sx={{ mb: 2 }}>
         <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>

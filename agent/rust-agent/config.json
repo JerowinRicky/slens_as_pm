@@ -1,6 +1,6 @@
 {
   "backend_url": "http://192.168.1.176:8000",
-  "enrollment_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIyYWJiOGVlMC1hYWQ1LTQ4MGYtYTFjYy02ZjA1ZDY3Y2EzYTQiLCJwdXJwb3NlIjoiYWdlbnRfZW5yb2xsbWVudCJ9.PC_tQpZIXXWa7l9fHi2oC9QKZYlTn21Lmxdke775vFo",
+  "enrollment_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJvcmdfaWQiOiIyYWJiOGVlMC1hYWQ1LTQ4MGYtYTFjYy02ZjA1ZDY3Y2EzYTQiLCJwdXJwb3NlIjoiYWdlbnRfZW5yb2xsbWVudCIsImJ1aWxkX2lkIjoiNGFkZmRiYTktMTY1ZS00MjNhLTkwOTctMDBmY2M5MGY4NzgzIn0.jYFGlrDOO0IkLS4mC_rDU0ACbojn13bGLz1mJRu2t8A",
   "mac_address": "",
   "update_interval_seconds": 60,
   "idle_threshold_seconds": 300,

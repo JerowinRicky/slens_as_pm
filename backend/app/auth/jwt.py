@@ -61,25 +61,38 @@ def verify_token(token: str) -> Optional[str]:
         return None
 
 # Enrollment Token operations (used to bootstrap agents securely)
-def create_enrollment_token(organization_id: UUID) -> str:
-    """Create a permanent static token to link an agent to an Organization during install (1 token per org, no expiry)"""
+def create_enrollment_token(organization_id: UUID, build_id: Optional[UUID] = None) -> str:
+    """Create a token to link an agent to an Organization (and optional specific build) during install."""
     to_encode = {
         "org_id": str(organization_id),
         "purpose": "agent_enrollment"
     }
+    if build_id is not None:
+        to_encode["build_id"] = str(build_id)
     return jwt.encode(to_encode, settings.ENROLLMENT_TOKEN_SECRET, algorithm=settings.JWT_ALGORITHM)
 
-def verify_enrollment_token(token: str) -> Optional[str]:
-    """Verify an agent enrollment token and return the organization_id if valid"""
+def decode_enrollment_token(token: str) -> Optional[dict]:
+    """Decode and verify an agent enrollment token, returning org_id and optional build_id."""
     try:
         payload = jwt.decode(
-            token, 
-            settings.ENROLLMENT_TOKEN_SECRET, 
+            token,
+            settings.ENROLLMENT_TOKEN_SECRET,
             algorithms=[settings.JWT_ALGORITHM],
             options={"verify_exp": False}
         )
         if payload.get("purpose") != "agent_enrollment":
             return None
-        return payload.get("org_id")
+        org_id = payload.get("org_id")
+        if not org_id:
+            return None
+        return {
+            "org_id": org_id,
+            "build_id": payload.get("build_id"),
+        }
     except (jwt.PyJWTError, ValueError):
         return None
+
+def verify_enrollment_token(token: str) -> Optional[str]:
+    """Verify an agent enrollment token and return the organization_id if valid"""
+    decoded = decode_enrollment_token(token)
+    return decoded["org_id"] if decoded else None

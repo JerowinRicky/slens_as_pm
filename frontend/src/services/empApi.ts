@@ -140,6 +140,8 @@ export interface UserAccount {
   last_name: string;
   role: string;
   is_active: boolean;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
   organization_id: string;
   organization_name?: string | null;
   team_id?: string | null;
@@ -364,6 +366,8 @@ export interface ProductivityAnalyticsData {
   device_productivity: DeviceProductivityItem[];
   team_productivity: TeamProductivityItem[];
   device_power_sessions?: DevicePowerTimeline[];
+  recent_apps?: DeviceAppLog[];
+  input_activity?: DeviceInputActivityResponse;
 }
 
 export interface TopApp {
@@ -404,6 +408,8 @@ export interface DateRange {
 
 export interface DeviceAppLog {
   id: number;
+  device_id?: string;
+  hostname?: string;
   user_identity: string;
   app_name: string;
   window_title?: string;
@@ -517,6 +523,12 @@ export const registerUser = (payload: UserCreatePayload): Promise<AxiosResponse<
 
 export const setUserStatus = (userId: string, is_active: boolean): Promise<AxiosResponse<UserAccount>> =>
   api.patch<UserAccount>(`/auth/users/${userId}/status`, { is_active });
+
+export const deleteUser = (userId: string): Promise<AxiosResponse<{ status: string; message: string }>> =>
+  api.delete<{ status: string; message: string }>(`/auth/users/${userId}`);
+
+export const getDeletedUsers = (): Promise<AxiosResponse<UserAccount[]>> =>
+  api.get<UserAccount[]>('/auth/users/history');
 
 // ─────────────────────────────────────────────
 // Teams / Device Groups APIs
@@ -733,6 +745,8 @@ export interface DeviceInputAppSummary {
 
 export interface DeviceInputRecentLog {
   id: number;
+  device_id?: string;
+  hostname?: string;
   user_identity: string;
   app_name: string;
   window_title?: string | null;
@@ -803,6 +817,7 @@ export interface AgentBuildConfig {
   keyboard_tracked_apps?: string[];
   track_mouse_movement?: boolean;
   detect_mouse_jiggler?: boolean;
+  max_devices?: number | null;
   compile_binary?: boolean;
   build_mode?: 'debug' | 'release';
 }
@@ -816,6 +831,8 @@ export interface AgentBuildResult {
   download_url: string;
   exe_download_url?: string;
   created_at: string;
+  max_devices?: number | null;
+  enrolled_devices?: number;
   was_compiled?: boolean;
   build_log?: string | null;
   config_summary: {
@@ -824,6 +841,7 @@ export interface AgentBuildResult {
     capture_screenshots: boolean;
     screenshot_interval_seconds: number;
     idle_threshold_seconds: number;
+    max_devices?: number | null;
   };
 }
 
@@ -839,7 +857,15 @@ export interface SavedAgentConfig {
   keyboard_tracked_apps: string[];
   track_mouse_movement: boolean;
   detect_mouse_jiggler: boolean;
+  max_devices?: number | null;
+  active_devices_count?: number;
   updated_at: string;
+}
+
+export interface DeviceLimitStatus {
+  organization_id: string;
+  max_devices: number | null;
+  active_devices_count: number;
 }
 
 export interface MailRecipientPayload {
@@ -894,6 +920,12 @@ export const packageAgent = (data: AgentBuildConfig): Promise<AxiosResponse<Agen
 
 export const getAgentBuildConfig = (orgId?: string): Promise<AxiosResponse<SavedAgentConfig | null>> =>
   api.get<SavedAgentConfig | null>(`/agent-build/config${orgId ? `?org_id=${orgId}` : ''}`);
+
+export const getAgentDeviceLimit = (orgId?: string): Promise<AxiosResponse<DeviceLimitStatus>> =>
+  api.get<DeviceLimitStatus>(`/agent-build/device-limit${orgId ? `?org_id=${orgId}` : ''}`);
+
+export const updateAgentDeviceLimit = (data: { organization_id?: string; max_devices: number | null }): Promise<AxiosResponse<DeviceLimitStatus>> =>
+  api.put<DeviceLimitStatus>('/agent-build/device-limit', data);
 
 export const getAgentBuildHistory = (orgId?: string): Promise<AxiosResponse<AgentBuildResult[]>> =>
   api.get<AgentBuildResult[]>(`/agent-build/history${orgId ? `?org_id=${orgId}` : ''}`);

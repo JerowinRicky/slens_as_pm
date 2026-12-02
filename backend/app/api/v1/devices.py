@@ -299,17 +299,41 @@ async def get_device_top_apps(
             ApplicationLog.category,
             ApplicationLog.productivity_status,
         )
-        .order_by(desc("total_seconds"))
-        .limit(limit)
     )
+    merged: dict[str, dict] = {}
+    for r in rows:
+        raw_name = (r.app_name or "Unknown Application").strip() or "Unknown Application"
+        key = raw_name.lower()
+        dur = int(r.total_seconds or 0)
+        entry = merged.get(key)
+        if entry is None:
+            merged[key] = {
+                "app_name": raw_name,
+                "category": r.category or "General",
+                "productivity": r.productivity_status,
+                "total_seconds": dur,
+                "_max_dur": dur,
+            }
+        else:
+            entry["total_seconds"] += dur
+            if dur > entry["_max_dur"]:
+                entry["_max_dur"] = dur
+                entry["app_name"] = raw_name
+                entry["productivity"] = r.productivity_status
+                if r.category and r.category != "General":
+                    entry["category"] = r.category
+            elif entry["category"] == "General" and r.category and r.category != "General":
+                entry["category"] = r.category
+
+    sorted_apps = sorted(merged.values(), key=lambda x: x["total_seconds"], reverse=True)[:limit]
     return [
         {
-            "app_name": r.app_name,
-            "category": r.category,
-            "productivity": r.productivity_status,
-            "total_seconds": int(r.total_seconds or 0),
+            "app_name": item["app_name"],
+            "category": item["category"],
+            "productivity": item["productivity"],
+            "total_seconds": item["total_seconds"],
         }
-        for r in rows
+        for item in sorted_apps
     ]
 
 
@@ -350,16 +374,35 @@ async def get_device_top_sites(
             BrowserLog.start_time <= until,
         )
         .group_by(BrowserLog.domain, BrowserLog.productivity_status)
-        .order_by(desc("total_seconds"))
-        .limit(limit)
     )
+    merged: dict[str, dict] = {}
+    for r in rows:
+        raw_domain = (r.domain or "unknown").strip() or "unknown"
+        key = raw_domain.lower()
+        dur = int(r.total_seconds or 0)
+        entry = merged.get(key)
+        if entry is None:
+            merged[key] = {
+                "domain": raw_domain,
+                "productivity": r.productivity_status,
+                "total_seconds": dur,
+                "_max_dur": dur,
+            }
+        else:
+            entry["total_seconds"] += dur
+            if dur > entry["_max_dur"]:
+                entry["_max_dur"] = dur
+                entry["domain"] = raw_domain
+                entry["productivity"] = r.productivity_status
+
+    sorted_sites = sorted(merged.values(), key=lambda x: x["total_seconds"], reverse=True)[:limit]
     return [
         {
-            "domain": r.domain,
-            "productivity": r.productivity_status,
-            "total_seconds": int(r.total_seconds or 0),
+            "domain": item["domain"],
+            "productivity": item["productivity"],
+            "total_seconds": item["total_seconds"],
         }
-        for r in rows
+        for item in sorted_sites
     ]
 
 

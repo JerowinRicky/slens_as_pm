@@ -10,12 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.db.session import get_db
-from app.api.dependencies import get_current_active_user, RoleChecker, AdminOrAboveChecker
+from app.api.dependencies import get_current_active_user, RoleChecker, AdminOrAboveChecker, SuperAdminChecker
 from app.models.user import User, Organization
-from app.models.device import AgentConfig, Policy
+from app.models.device import AgentConfig, AgentBuild, Device, Policy
 from app.auth.jwt import create_enrollment_token
 from app.core.config import settings
 from app.services import email_service
@@ -23,6 +23,7 @@ import app.audit as audit
 
 router = APIRouter(prefix="/agent-build", tags=["agent-build"])
 _admin_or_above = AdminOrAboveChecker()
+_super_admin_only = SuperAdminChecker()
 
 AGENT_STORAGE_DIR = os.path.join(settings.STORAGE_PATH, "agents")
 os.makedirs(AGENT_STORAGE_DIR, exist_ok=True)
@@ -93,6 +94,7 @@ class AgentBuildRequest(BaseModel):
     keyboard_tracked_apps: List[str] = Field(default_factory=list)
     track_mouse_movement: bool = False
     detect_mouse_jiggler: bool = False
+    max_devices: Optional[int] = Field(default=None, ge=1)
     compile_binary: bool = False
     build_mode: str = "debug"  # 'debug' or 'release'
 
@@ -107,6 +109,8 @@ class AgentBuildResponse(BaseModel):
     exe_download_url: Optional[str] = None
     created_at: str
     config_summary: dict
+    max_devices: Optional[int] = None
+    enrolled_devices: int = 0
     was_compiled: bool = False
     build_log: Optional[str] = None
 
@@ -123,7 +127,20 @@ class AgentConfigResponse(BaseModel):
     keyboard_tracked_apps: List[str] = Field(default_factory=list)
     track_mouse_movement: bool = False
     detect_mouse_jiggler: bool = False
+    max_devices: Optional[int] = None
+    active_devices_count: int = 0
     updated_at: str
+
+
+class DeviceLimitUpdateRequest(BaseModel):
+    organization_id: Optional[UUID] = None
+    max_devices: Optional[int] = Field(default=None, ge=1)
+
+
+class DeviceLimitStatusResponse(BaseModel):
+    organization_id: str
+    max_devices: Optional[int] = None
+    active_devices_count: int = 0
 
 
 class MailRecipient(BaseModel):
@@ -159,11 +176,34 @@ async def package_agent(
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
 
+    existing_cfg_res = await db.execute(
+        select(AgentConfig).where(AgentConfig.organization_id == target_org_id)
+    )
+    saved_cfg = existing_cfg_res.scalar_one_or_none()
+    current_saved_limit = saved_cfg.max_devices if saved_cfg else None
+
+    if current_user.role != "SuperAdmin":
+        if "max_devices" in payload.model_fields_set and payload.max_devices != current_saved_limit:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only SuperAdmin can set or change the maximum device limit."
+            )
+        effective_max_devices = current_saved_limit
+    else:
+        effective_max_devices = (
+            payload.max_devices
+            if "max_devices" in payload.model_fields_set
+            else current_saved_limit
+        )
+
     was_compiled = False
     build_log = None
 
-    # Generate fresh enrollment token for this organization
-    enrollment_token = create_enrollment_token(target_org_id)
+    build_uuid = uuid.uuid4()
+    build_id = str(build_uuid)
+
+    # Generate build-scoped enrollment token for this organization & installer build
+    enrollment_token = create_enrollment_token(target_org_id, build_id=build_uuid)
 
     # Clean backend_url (strip trailing slash)
     clean_backend_url = payload.backend_url.rstrip("/")
@@ -369,7 +409,6 @@ UNINSTALLATION INSTRUCTIONS:
   This will immediately stop any running agent instances, remove data and logs, and clean up startup entries.
 """
 
-    build_id = str(uuid.uuid4())
     build_dir = os.path.join(AGENT_STORAGE_DIR, build_id)
     os.makedirs(build_dir, exist_ok=True)
 
@@ -435,17 +474,24 @@ UNINSTALLATION INSTRUCTIONS:
         "organization_id": str(target_org_id),
         "organization_name": org.name,
         "filename": zip_filename,
+        "max_devices": effective_max_devices,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "config": agent_config,
     }
     with open(os.path.join(build_dir, "metadata.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
-    # Persist runtime parameters (including backend_url) in the agent_configs table
-    existing_cfg_res = await db.execute(
-        select(AgentConfig).where(AgentConfig.organization_id == target_org_id)
+    # Persist this installer build record so registration can enforce per-build quotas
+    db.add(
+        AgentBuild(
+            id=build_uuid,
+            organization_id=target_org_id,
+            max_devices=effective_max_devices,
+            created_by=current_user.id,
+        )
     )
-    saved_cfg = existing_cfg_res.scalar_one_or_none()
+
+    # Persist runtime parameters (including backend_url & device limit) in agent_configs
     if saved_cfg:
         saved_cfg.backend_url = clean_backend_url
         saved_cfg.update_interval_seconds = payload.update_interval_seconds
@@ -457,6 +503,8 @@ UNINSTALLATION INSTRUCTIONS:
         saved_cfg.keyboard_tracked_apps = clean_tracked_apps
         saved_cfg.track_mouse_movement = payload.track_mouse_movement
         saved_cfg.detect_mouse_jiggler = payload.detect_mouse_jiggler
+        if current_user.role == "SuperAdmin":
+            saved_cfg.max_devices = effective_max_devices
     else:
         saved_cfg = AgentConfig(
             organization_id=target_org_id,
@@ -470,6 +518,7 @@ UNINSTALLATION INSTRUCTIONS:
             keyboard_tracked_apps=clean_tracked_apps,
             track_mouse_movement=payload.track_mouse_movement,
             detect_mouse_jiggler=payload.detect_mouse_jiggler,
+            max_devices=effective_max_devices,
         )
         db.add(saved_cfg)
 
@@ -493,7 +542,12 @@ UNINSTALLATION INSTRUCTIONS:
         user_id=current_user.id,
         action="AGENT_PACKAGED",
         entity_affected="AgentConfig",
-        details={"build_id": build_id, "organization_id": str(target_org_id), "backend_url": clean_backend_url},
+        details={
+            "build_id": build_id,
+            "organization_id": str(target_org_id),
+            "backend_url": clean_backend_url,
+            "max_devices": effective_max_devices,
+        },
         ip_address=ip_addr,
     )
 
@@ -513,6 +567,8 @@ UNINSTALLATION INSTRUCTIONS:
         download_url=download_url,
         exe_download_url=exe_download_url,
         created_at=meta["created_at"],
+        max_devices=effective_max_devices,
+        enrolled_devices=0,
         config_summary={
             "backend_url": clean_backend_url,
             "enrollment_token_preview": f"{enrollment_token[:16]}...{enrollment_token[-10:]}",
@@ -523,6 +579,7 @@ UNINSTALLATION INSTRUCTIONS:
             "keyboard_tracked_apps": clean_tracked_apps,
             "track_mouse_movement": payload.track_mouse_movement,
             "detect_mouse_jiggler": payload.detect_mouse_jiggler,
+            "max_devices": effective_max_devices,
         },
         was_compiled=was_compiled,
         build_log=build_log,
@@ -550,6 +607,14 @@ async def get_saved_agent_config(
     if not cfg:
         return None
 
+    active_count_res = await db.execute(
+        select(func.count(Device.id)).where(
+            Device.organization_id == target_org_id,
+            Device.status != "Deleted",
+        )
+    )
+    active_devices_count = int(active_count_res.scalar() or 0)
+
     return AgentConfigResponse(
         organization_id=str(cfg.organization_id),
         backend_url=cfg.backend_url,
@@ -562,7 +627,99 @@ async def get_saved_agent_config(
         keyboard_tracked_apps=list(cfg.keyboard_tracked_apps or []),
         track_mouse_movement=cfg.track_mouse_movement,
         detect_mouse_jiggler=cfg.detect_mouse_jiggler,
+        max_devices=cfg.max_devices,
+        active_devices_count=active_devices_count,
         updated_at=cfg.updated_at.isoformat(),
+    )
+
+
+@router.get("/device-limit", response_model=DeviceLimitStatusResponse)
+@router.get("/device-limit/", response_model=DeviceLimitStatusResponse, include_in_schema=False)
+async def get_device_limit_status(
+    org_id: Optional[UUID] = None,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    target_org_id = org_id or current_user.organization_id
+    if current_user.role == "Admin" and target_org_id != current_user.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view the device limit for your own organization."
+        )
+
+    cfg_res = await db.execute(
+        select(AgentConfig).where(AgentConfig.organization_id == target_org_id)
+    )
+    cfg = cfg_res.scalar_one_or_none()
+
+    active_count_res = await db.execute(
+        select(func.count(Device.id)).where(
+            Device.organization_id == target_org_id,
+            Device.status != "Deleted",
+        )
+    )
+    active_devices_count = int(active_count_res.scalar() or 0)
+
+    return DeviceLimitStatusResponse(
+        organization_id=str(target_org_id),
+        max_devices=cfg.max_devices if cfg else None,
+        active_devices_count=active_devices_count,
+    )
+
+
+@router.put("/device-limit", response_model=DeviceLimitStatusResponse)
+@router.put("/device-limit/", response_model=DeviceLimitStatusResponse, include_in_schema=False)
+async def update_device_limit(
+    payload: DeviceLimitUpdateRequest,
+    request: Request,
+    current_user: User = Depends(_super_admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    target_org_id = payload.organization_id or current_user.organization_id
+    org = await db.get(Organization, target_org_id)
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+
+    cfg_res = await db.execute(
+        select(AgentConfig).where(AgentConfig.organization_id == target_org_id)
+    )
+    cfg = cfg_res.scalar_one_or_none()
+    if cfg:
+        cfg.max_devices = payload.max_devices
+    else:
+        cfg = AgentConfig(
+            organization_id=target_org_id,
+            backend_url=str(request.base_url).rstrip("/"),
+            max_devices=payload.max_devices,
+        )
+        db.add(cfg)
+
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="AGENT_DEVICE_LIMIT_UPDATED",
+        entity_affected="AgentConfig",
+        details={
+            "organization_id": str(target_org_id),
+            "max_devices": payload.max_devices,
+        },
+        ip_address=ip_addr,
+    )
+    await db.commit()
+
+    active_count_res = await db.execute(
+        select(func.count(Device.id)).where(
+            Device.organization_id == target_org_id,
+            Device.status != "Deleted",
+        )
+    )
+    active_devices_count = int(active_count_res.scalar() or 0)
+
+    return DeviceLimitStatusResponse(
+        organization_id=str(target_org_id),
+        max_devices=cfg.max_devices,
+        active_devices_count=active_devices_count,
     )
 
 
@@ -572,10 +729,40 @@ async def list_agent_build_history(
     request: Request,
     org_id: Optional[UUID] = None,
     current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
 ):
-    target_org_id = str(org_id or current_user.organization_id)
+    target_org_id = org_id or current_user.organization_id
+    if current_user.role == "Admin" and target_org_id != current_user.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view build history for your own organization."
+        )
+    target_org_str = str(target_org_id)
     base_url = str(request.base_url).rstrip("/")
     builds = []
+
+    build_limit_map: dict[str, Optional[int]] = {}
+    build_rows = (
+        await db.execute(
+            select(AgentBuild).where(AgentBuild.organization_id == target_org_id)
+        )
+    ).scalars().all()
+    for row in build_rows:
+        build_limit_map[str(row.id)] = row.max_devices
+
+    enrolled_count_map: dict[str, int] = {}
+    counts_res = await db.execute(
+        select(Device.build_id, func.count(Device.id))
+        .where(
+            Device.organization_id == target_org_id,
+            Device.build_id.is_not(None),
+            Device.status != "Deleted",
+        )
+        .group_by(Device.build_id)
+    )
+    for b_id, cnt in counts_res.all():
+        if b_id is not None:
+            enrolled_count_map[str(b_id)] = int(cnt or 0)
 
     if os.path.exists(AGENT_STORAGE_DIR):
         for build_id in os.listdir(AGENT_STORAGE_DIR):
@@ -593,7 +780,7 @@ async def list_agent_build_history(
 
             build_org_id = meta.get("organization_id")
             if current_user.role == "Admin" or org_id:
-                if build_org_id != target_org_id:
+                if build_org_id != target_org_str:
                     continue
 
             filename = meta.get("filename", "emp-agent.zip")
@@ -610,22 +797,27 @@ async def list_agent_build_history(
             cfg = meta.get("config", {})
             token = cfg.get("enrollment_token", "")
             token_preview = f"{token[:16]}...{token[-10:]}" if len(token) > 26 else token
+            max_devs = build_limit_map.get(build_id, meta.get("max_devices"))
+            enrolled_devs = enrolled_count_map.get(build_id, 0)
 
             builds.append(AgentBuildResponse(
                 build_id=build_id,
-                organization_id=meta.get("organization_id", target_org_id),
+                organization_id=meta.get("organization_id", target_org_str),
                 organization_name=meta.get("organization_name", "Organization"),
                 filename=filename,
                 file_size_bytes=file_size,
                 download_url=f"{base_url}/api/v1/agent-build/download/{build_id}",
                 exe_download_url=f"{base_url}/api/v1/agent-build/download-exe/{build_id}",
                 created_at=meta.get("created_at", datetime.now(timezone.utc).isoformat()),
+                max_devices=max_devs,
+                enrolled_devices=enrolled_devs,
                 config_summary={
                     "backend_url": cfg.get("backend_url", ""),
                     "enrollment_token_preview": token_preview,
                     "capture_screenshots": cfg.get("capture_screenshots", True),
                     "screenshot_interval_seconds": cfg.get("screenshot_interval_seconds", 300),
                     "idle_threshold_seconds": cfg.get("idle_threshold_seconds", 300),
+                    "max_devices": max_devs,
                 },
                 was_compiled=False,
                 build_log=None,
@@ -641,8 +833,9 @@ async def get_latest_agent_build(
     request: Request,
     org_id: Optional[UUID] = None,
     current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
 ):
-    history = await list_agent_build_history(request=request, org_id=org_id, current_user=current_user)
+    history = await list_agent_build_history(request=request, org_id=org_id, current_user=current_user, db=db)
     if not history:
         return None
     return history[0]

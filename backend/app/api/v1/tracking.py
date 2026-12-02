@@ -134,21 +134,23 @@ async def list_screenshots(
     # Build base URL for static files
     base_url = str(request.base_url).rstrip("/")
 
-    # Fetch device hostnames in bulk
+    # Fetch device info in bulk so custom_user_name overrides historical user_identity
     device_ids = list({s.device_id for s in screenshots})
     devices = {}
     for did in device_ids:
         d = await dev_repo.get(did)
         if d:
-            devices[str(did)] = d.hostname
+            devices[str(did)] = d
 
     items = []
     for s in screenshots:
+        dev = devices.get(str(s.device_id))
+        display_user = (dev.custom_user_name if dev and dev.custom_user_name else None) or s.user_identity
         items.append({
             "id": str(s.id),
             "device_id": str(s.device_id),
-            "device_hostname": devices.get(str(s.device_id), "Unknown"),
-            "user_identity": s.user_identity,
+            "device_hostname": dev.hostname if dev else "Unknown",
+            "user_identity": display_user,
             "captured_at": s.captured_at.isoformat(),
             "trigger_type": s.trigger_type,
             "blur_level": s.blur_level,

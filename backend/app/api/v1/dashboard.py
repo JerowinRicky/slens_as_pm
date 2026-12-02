@@ -9,7 +9,7 @@ from typing import List, Optional
 
 from app.db.session import get_db
 from app.models.device import Device, DeviceStatus, Policy
-from app.models.log import ApplicationLog, BrowserLog, IdleLog, Alert, Heartbeat
+from app.models.log import ApplicationLog, BrowserLog, IdleLog, Alert, Heartbeat, InputActivityLog
 from app.api.dependencies import get_current_active_user, RoleChecker
 from app.models.user import User, Team
 import app.audit as audit
@@ -130,7 +130,7 @@ async def get_dashboard_summary(
             live_cards.append({
                 "device_id": str(device.id),
                 "hostname": device.hostname,
-                "user": s.current_user or "Unknown",
+                "user": device.custom_user_name or s.current_user or "Unknown",
                 "cpu": s.cpu_usage_percent,
                 "ram": s.ram_usage_percent,
                 "ip": s.public_ip,
@@ -248,19 +248,28 @@ async def get_top_applications(
     org_id = current_user.organization_id
 
     dev_result = await db.execute(
-        select(Device.id).where(Device.organization_id == org_id, Device.status == "Approved")
+        select(Device)
+        .options(selectinload(Device.policy))
+        .where(Device.organization_id == org_id, Device.status == "Approved")
     )
-    device_ids = [r for r in dev_result.scalars().all()]
+    devices = list(dev_result.scalars().all())
+    device_ids = [d.id for d in devices]
 
     if not device_ids:
         return []
 
+    org_policies_res = await db.execute(select(Policy).where(Policy.organization_id == org_id))
+    org_policies = list(org_policies_res.scalars().all())
+    default_policy = org_policies[0] if org_policies else None
+    dev_policy_map = {d.id: (d.policy or default_policy) for d in devices}
+
     rows = await db.execute(
         select(
+            ApplicationLog.device_id,
             ApplicationLog.app_name,
             ApplicationLog.category,
             ApplicationLog.productivity_status,
-            func.sum(ApplicationLog.duration_seconds).label("total_seconds")
+            func.sum(ApplicationLog.duration_seconds).label("total_seconds"),
         )
         .where(
             ApplicationLog.device_id.in_(device_ids),
@@ -268,22 +277,48 @@ async def get_top_applications(
             ApplicationLog.start_time <= until,
         )
         .group_by(
+            ApplicationLog.device_id,
             ApplicationLog.app_name,
             ApplicationLog.category,
             ApplicationLog.productivity_status,
         )
-        .order_by(desc("total_seconds"))
-        .limit(limit)
     )
 
+    merged: dict[str, dict] = {}
+    for r in rows:
+        raw_name = (r.app_name or "Unknown Application").strip() or "Unknown Application"
+        key = raw_name.lower()
+        dur = int(r.total_seconds or 0)
+        prod_status = _evaluate_app_status(dev_policy_map.get(r.device_id), raw_name, r.productivity_status)
+        entry = merged.get(key)
+        if entry is None:
+            merged[key] = {
+                "app_name": raw_name,
+                "category": r.category or "General",
+                "productivity": prod_status,
+                "total_seconds": dur,
+                "_max_dur": dur,
+            }
+        else:
+            entry["total_seconds"] += dur
+            if dur > entry["_max_dur"]:
+                entry["_max_dur"] = dur
+                entry["app_name"] = raw_name
+                entry["productivity"] = prod_status
+                if r.category and r.category != "General":
+                    entry["category"] = r.category
+            elif entry["category"] == "General" and r.category and r.category != "General":
+                entry["category"] = r.category
+
+    sorted_apps = sorted(merged.values(), key=lambda x: x["total_seconds"], reverse=True)[:limit]
     return [
         {
-            "app_name": r.app_name,
-            "category": r.category,
-            "productivity": r.productivity_status,
-            "total_seconds": int(r.total_seconds or 0),
+            "app_name": item["app_name"],
+            "category": item["category"],
+            "productivity": item["productivity"],
+            "total_seconds": item["total_seconds"],
         }
-        for r in rows
+        for item in sorted_apps
     ]
 
 
@@ -308,36 +343,65 @@ async def get_top_sites(
     org_id = current_user.organization_id
 
     dev_result = await db.execute(
-        select(Device.id).where(Device.organization_id == org_id, Device.status == "Approved")
+        select(Device)
+        .options(selectinload(Device.policy))
+        .where(Device.organization_id == org_id, Device.status == "Approved")
     )
-    device_ids = [r for r in dev_result.scalars().all()]
+    devices = list(dev_result.scalars().all())
+    device_ids = [d.id for d in devices]
 
     if not device_ids:
         return []
 
+    org_policies_res = await db.execute(select(Policy).where(Policy.organization_id == org_id))
+    org_policies = list(org_policies_res.scalars().all())
+    default_policy = org_policies[0] if org_policies else None
+    dev_policy_map = {d.id: (d.policy or default_policy) for d in devices}
+
     rows = await db.execute(
         select(
+            BrowserLog.device_id,
             BrowserLog.domain,
             BrowserLog.productivity_status,
-            func.sum(BrowserLog.duration_seconds).label("total_seconds")
+            func.sum(BrowserLog.duration_seconds).label("total_seconds"),
         )
         .where(
             BrowserLog.device_id.in_(device_ids),
             BrowserLog.start_time >= since,
             BrowserLog.start_time <= until,
         )
-        .group_by(BrowserLog.domain, BrowserLog.productivity_status)
-        .order_by(desc("total_seconds"))
-        .limit(limit)
+        .group_by(BrowserLog.device_id, BrowserLog.domain, BrowserLog.productivity_status)
     )
 
+    merged: dict[str, dict] = {}
+    for r in rows:
+        raw_domain = (r.domain or "unknown").strip() or "unknown"
+        key = raw_domain.lower()
+        dur = int(r.total_seconds or 0)
+        prod_status = _evaluate_site_status(dev_policy_map.get(r.device_id), raw_domain, r.productivity_status)
+        entry = merged.get(key)
+        if entry is None:
+            merged[key] = {
+                "domain": raw_domain,
+                "productivity": prod_status,
+                "total_seconds": dur,
+                "_max_dur": dur,
+            }
+        else:
+            entry["total_seconds"] += dur
+            if dur > entry["_max_dur"]:
+                entry["_max_dur"] = dur
+                entry["domain"] = raw_domain
+                entry["productivity"] = prod_status
+
+    sorted_sites = sorted(merged.values(), key=lambda x: x["total_seconds"], reverse=True)[:limit]
     return [
         {
-            "domain": r.domain,
-            "productivity": r.productivity_status,
-            "total_seconds": int(r.total_seconds or 0),
+            "domain": item["domain"],
+            "productivity": item["productivity"],
+            "total_seconds": item["total_seconds"],
         }
-        for r in rows
+        for item in sorted_sites
     ]
 
 
@@ -557,7 +621,20 @@ async def get_detailed_productivity_analytics(
             "top_sites": [],
             "device_productivity": [],
             "team_productivity": [],
-            "device_power_sessions": []
+            "device_power_sessions": [],
+            "recent_apps": [],
+            "input_activity": {
+                "summary": {
+                    "total_keystrokes": 0,
+                    "active_typing_seconds": 0,
+                    "total_mouse_distance_px": 0,
+                    "mouse_active_seconds": 0,
+                    "total_mouse_clicks": 0,
+                    "jiggler_events": 0,
+                },
+                "by_app": [],
+                "recent": [],
+            },
         }
 
     # 2. Fetch Application Logs
@@ -569,14 +646,19 @@ async def get_detailed_productivity_analytics(
 
     app_logs_res = await db.execute(
         select(
+            ApplicationLog.id,
             ApplicationLog.device_id,
             ApplicationLog.app_name,
+            ApplicationLog.window_title,
             ApplicationLog.category,
             ApplicationLog.productivity_status,
             ApplicationLog.start_time,
+            ApplicationLog.end_time,
             ApplicationLog.duration_seconds,
             ApplicationLog.user_identity
-        ).where(and_(*app_conds))
+        )
+        .where(and_(*app_conds))
+        .order_by(desc(ApplicationLog.start_time))
     )
     app_logs = app_logs_res.all()
 
@@ -615,6 +697,18 @@ async def get_detailed_productivity_analytics(
     )
     idle_logs = idle_logs_res.all()
 
+    # 4b. Fetch Input Activity Logs (keyboard counts, mouse distance, clicks, jiggler)
+    input_logs_res = await db.execute(
+        select(InputActivityLog)
+        .where(
+            InputActivityLog.device_id.in_(device_ids),
+            InputActivityLog.start_time >= since,
+            InputActivityLog.start_time <= until,
+        )
+        .order_by(desc(InputActivityLog.start_time))
+    )
+    input_logs = list(input_logs_res.scalars().all())
+
     # 5. Summarize metrics
     prod_sec = 0
     neut_sec = 0
@@ -626,7 +720,7 @@ async def get_detailed_productivity_analytics(
         d.id: {
             "device_id": str(d.id),
             "hostname": d.hostname,
-            "user_name": d.custom_user_name or "Unknown",
+            "user_name": d.custom_user_name or (d.status_state.current_user if d.status_state else None) or "Unknown",
             "team_id": str(d.team_id) if d.team_id else None,
             "team_name": d.team_name or "Unassigned",
             "productive_seconds": 0,
@@ -661,6 +755,18 @@ async def get_detailed_productivity_analytics(
 
     # Domain buckets
     site_buckets = {}
+
+    device_lookup = {d.id: d for d in devices}
+
+    def _resolve_device_user(dev_obj: Optional[Device], fallback_user: Optional[str]) -> str:
+        return (
+            (dev_obj.custom_user_name if dev_obj and dev_obj.custom_user_name else None)
+            or (dev_obj.status_state.current_user if dev_obj and dev_obj.status_state else None)
+            or fallback_user
+            or "Unknown"
+        )
+
+    recent_apps = []
 
     for log in app_logs:
         dur = int(log.duration_seconds or 0)
@@ -705,6 +811,22 @@ async def get_detailed_productivity_analytics(
             }
         app_buckets[app_name]["total_seconds"] += dur
         app_buckets[app_name]["users"].add(user_id)
+
+        if len(recent_apps) < 100:
+            dev_obj = device_lookup.get(log.device_id)
+            recent_apps.append({
+                "id": log.id,
+                "device_id": str(log.device_id),
+                "hostname": dev_obj.hostname if dev_obj else "Unknown",
+                "user_identity": _resolve_device_user(dev_obj, log.user_identity),
+                "app_name": app_name,
+                "window_title": log.window_title,
+                "category": cat,
+                "productivity_status": status_val,
+                "start_time": log.start_time.isoformat() if log.start_time else None,
+                "end_time": log.end_time.isoformat() if log.end_time else None,
+                "duration_seconds": dur,
+            })
 
     for log in browser_logs:
         dur = int(log.duration_seconds or 0)
@@ -926,6 +1048,87 @@ async def get_detailed_productivity_analytics(
             "sessions": sessions
         })
 
+    # 8. Aggregate Input Activity respecting team/device/date/category filters
+    input_summary = {
+        "total_keystrokes": 0,
+        "active_typing_seconds": 0,
+        "total_mouse_distance_px": 0,
+        "mouse_active_seconds": 0,
+        "total_mouse_clicks": 0,
+        "jiggler_events": 0,
+    }
+    input_app_buckets = {}
+    input_recent = []
+
+    for r in input_logs:
+        app_name = r.app_name or "Unknown Application"
+        if target_filter:
+            status_val = _evaluate_app_status(device_policy_map.get(r.device_id), app_name, None)
+            if status_val != target_filter:
+                continue
+
+        dur = int(r.duration_seconds or 0)
+        keys = int(r.keystroke_count or 0)
+        type_sec = int(r.active_typing_seconds or 0)
+        m_dist = int(r.mouse_distance_px or 0)
+        m_sec = int(r.mouse_active_seconds or 0)
+        m_clicks = int(r.mouse_clicks or 0)
+        jiggler = 1 if r.jiggler_suspected else 0
+
+        input_summary["total_keystrokes"] += keys
+        input_summary["active_typing_seconds"] += type_sec
+        input_summary["total_mouse_distance_px"] += m_dist
+        input_summary["mouse_active_seconds"] += m_sec
+        input_summary["total_mouse_clicks"] += m_clicks
+        input_summary["jiggler_events"] += jiggler
+
+        bucket = input_app_buckets.get(app_name)
+        if bucket is None:
+            bucket = {
+                "app_name": app_name,
+                "duration_seconds": 0,
+                "keystroke_count": 0,
+                "active_typing_seconds": 0,
+                "mouse_distance_px": 0,
+                "mouse_active_seconds": 0,
+                "mouse_clicks": 0,
+                "jiggler_events": 0,
+            }
+            input_app_buckets[app_name] = bucket
+        bucket["duration_seconds"] += dur
+        bucket["keystroke_count"] += keys
+        bucket["active_typing_seconds"] += type_sec
+        bucket["mouse_distance_px"] += m_dist
+        bucket["mouse_active_seconds"] += m_sec
+        bucket["mouse_clicks"] += m_clicks
+        bucket["jiggler_events"] += jiggler
+
+        if len(input_recent) < 50:
+            dev_obj = device_lookup.get(r.device_id)
+            input_recent.append({
+                "id": r.id,
+                "device_id": str(r.device_id),
+                "hostname": dev_obj.hostname if dev_obj else "Unknown",
+                "user_identity": _resolve_device_user(dev_obj, r.user_identity),
+                "app_name": app_name,
+                "window_title": r.window_title,
+                "start_time": r.start_time.isoformat(),
+                "end_time": r.end_time.isoformat(),
+                "duration_seconds": dur,
+                "keystroke_count": keys,
+                "active_typing_seconds": type_sec,
+                "mouse_distance_px": m_dist,
+                "mouse_active_seconds": m_sec,
+                "mouse_clicks": m_clicks,
+                "jiggler_suspected": bool(r.jiggler_suspected),
+            })
+
+    input_by_app = sorted(
+        input_app_buckets.values(),
+        key=lambda x: (x["keystroke_count"], x["mouse_distance_px"]),
+        reverse=True,
+    )[:30]
+
     return {
         "summary": {
             "total_time_seconds": total_sec,
@@ -946,5 +1149,11 @@ async def get_detailed_productivity_analytics(
         "device_productivity": dev_list,
         "team_productivity": team_list,
         "device_power_sessions": power_timelines,
+        "recent_apps": recent_apps,
+        "input_activity": {
+            "summary": input_summary,
+            "by_app": input_by_app,
+            "recent": input_recent,
+        },
     }
 

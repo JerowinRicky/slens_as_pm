@@ -28,6 +28,23 @@ impl std::fmt::Display for AuthError {
 
 impl Error for AuthError {}
 
+#[derive(Debug)]
+pub enum RegisterError {
+    LimitReached(String), // 403: Device or build installation quota exceeded
+    Other(String),        // Network or transient error -> retry
+}
+
+impl std::fmt::Display for RegisterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RegisterError::LimitReached(s) => write!(f, "Device limit reached (403): {}", s),
+            RegisterError::Other(s) => write!(f, "Registration error: {}", s),
+        }
+    }
+}
+
+impl Error for RegisterError {}
+
 #[derive(Clone)]
 pub struct ApiClient {
     client: Client,
@@ -66,7 +83,7 @@ impl ApiClient {
         token.as_ref().map(|t| format!("Bearer {}", t))
     }
 
-    pub async fn register_device(&self, inv: &SystemInventory, enroll_token: &str) -> Result<String, Box<dyn Error>> {
+    pub async fn register_device(&self, inv: &SystemInventory, enroll_token: &str) -> Result<String, RegisterError> {
         let url = format!("{}/api/v1/devices/register", self.backend_url);
 
         let payload = serde_json::json!({
@@ -91,15 +108,24 @@ impl ApiClient {
         let resp = self.client.post(&url)
             .json(&payload)
             .send()
-            .await?;
+            .await
+            .map_err(|e| RegisterError::Other(e.to_string()))?;
 
-        if resp.status().is_success() {
-            let json: Value = resp.json().await?;
-            let device_id = json["id"].as_str().ok_or("No device ID returned")?;
+        let status = resp.status();
+        if status.is_success() {
+            let json: Value = resp.json().await.map_err(|e| RegisterError::Other(e.to_string()))?;
+            let device_id = json["id"].as_str().ok_or_else(|| RegisterError::Other("No device ID returned".to_string()))?;
             Ok(device_id.to_string())
         } else {
-            let err_text = resp.text().await?;
-            Err(format!("Registration failed: {}", err_text).into())
+            let err_text = resp.text().await.unwrap_or_default();
+            if status == reqwest::StatusCode::FORBIDDEN {
+                let detail = serde_json::from_str::<Value>(&err_text)
+                    .ok()
+                    .and_then(|v| v.get("detail").and_then(|d| d.as_str()).map(|s| s.to_string()))
+                    .unwrap_or_else(|| err_text.clone());
+                return Err(RegisterError::LimitReached(detail));
+            }
+            Err(RegisterError::Other(format!("HTTP {}: {}", status, err_text)))
         }
     }
 

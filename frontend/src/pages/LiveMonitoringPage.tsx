@@ -1,14 +1,13 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import {
-  Box, Typography, Card, CardContent, Grid, Chip, IconButton, Tooltip,
+  Box, Typography, Card, Chip, IconButton, Tooltip,
   Button, Skeleton, Select, MenuItem, FormControl, InputLabel,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  TextField, InputAdornment, Alert, Divider, Avatar
+  TextField, InputAdornment, Alert, Avatar, Pagination
 } from '@mui/material';
 import {
   Videocam, PlayArrow, Stop, Refresh, Fullscreen, FullscreenExit,
-  Computer, Group, Person, Speed, Memory, Search,
-  FiberManualRecord, Close, CheckCircle, Sensors, Layers, Dns
+  Computer, Speed, Memory, Search, FiberManualRecord, Close, OpenInFull
 } from '@mui/icons-material';
 import {
   getDevices, getTeams, isDeviceOnline,
@@ -17,6 +16,7 @@ import {
 import LoadingOverlay from '../components/LoadingOverlay';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const PAGE_SIZE = 4;
 
 const getWsUrl = (path: string): string => {
   const token = localStorage.getItem('access_token') || '';
@@ -40,8 +40,10 @@ export default function LiveMonitoringPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTeamFilter, setSelectedTeamFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline'>('all');
+  const [page, setPage] = useState<number>(1);
+  const [gridFps, setGridFps] = useState<number>(10);
 
-  // Currently viewing device modal / stream state
+  // Expanded theater modal state (when clicking expand on any live tile)
   const [activeDevice, setActiveDevice] = useState<Device | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export default function LiveMonitoringPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const frameCountRef = useRef<number>(0);
-  const fpsTimerRef = useRef<any>(null);
+  const fpsTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const modalContainerRef = useRef<HTMLDivElement | null>(null);
 
   const handleFpsChange = (newFps: number) => {
@@ -84,7 +86,6 @@ export default function LiveMonitoringPage() {
   useEffect(() => {
     loadData();
     const interval = setInterval(() => {
-      // Background poll for device online states
       getDevices()
         .then((res) => {
           if (Array.isArray(res.data)) {
@@ -96,7 +97,12 @@ export default function LiveMonitoringPage() {
     return () => clearInterval(interval);
   }, [loadData]);
 
-  // Clean up WebSocket when modal closes or activeDevice changes
+  // Reset pagination to page 1 whenever filters change
+  useEffect(() => {
+    setPage(1);
+  }, [selectedTeamFilter, statusFilter, searchQuery]);
+
+  // Clean up modal WebSocket
   const stopStream = useCallback(() => {
     if (wsRef.current) {
       wsRef.current.close();
@@ -123,6 +129,7 @@ export default function LiveMonitoringPage() {
     ws.binaryType = 'arraybuffer';
 
     let lastFrameTime = performance.now();
+    let isDecoding = false;
     frameCountRef.current = 0;
 
     fpsTimerRef.current = setInterval(() => {
@@ -132,6 +139,7 @@ export default function LiveMonitoringPage() {
 
     ws.onopen = () => {
       setStreamError(null);
+      ws.send(JSON.stringify({ command: 'SET_FPS', fps: streamFps }));
     };
 
     ws.onmessage = (event) => {
@@ -150,7 +158,6 @@ export default function LiveMonitoringPage() {
         return;
       }
 
-      // Binary JPEG image frame received
       if (event.data instanceof ArrayBuffer) {
         const now = performance.now();
         if (lastFrameTime > 0) {
@@ -159,6 +166,8 @@ export default function LiveMonitoringPage() {
         lastFrameTime = now;
         frameCountRef.current += 1;
 
+        if (isDecoding) return;
+        isDecoding = true;
         const blob = new Blob([event.data], { type: 'image/jpeg' });
         createImageBitmap(blob)
           .then((bitmap) => {
@@ -177,6 +186,9 @@ export default function LiveMonitoringPage() {
           })
           .catch((err) => {
             console.warn('Frame render error:', err);
+          })
+          .finally(() => {
+            isDecoding = false;
           });
       }
     };
@@ -188,6 +200,12 @@ export default function LiveMonitoringPage() {
 
     ws.onclose = () => {
       setIsStreaming(false);
+    };
+  }, [stopStream, streamFps]);
+
+  useEffect(() => {
+    return () => {
+      stopStream();
     };
   }, [stopStream]);
 
@@ -209,56 +227,78 @@ export default function LiveMonitoringPage() {
     }
   };
 
-  // Group devices by team
-  const teamMap = new Map<string, Device[]>();
-  const unassignedDevices: Device[] = [];
   const safeDevices = Array.isArray(devices) ? devices : [];
 
+  // Team device counts for dropdown (unfiltered by team so dropdown shows accurate counts)
+  const teamCounts = new Map<string, number>();
+  let unassignedTotal = 0;
   safeDevices.forEach((dev) => {
-    const isOnline = isDeviceOnline(dev.status_state);
-
-    // Apply status filter
-    if (statusFilter === 'online' && !isOnline) return;
-    if (statusFilter === 'offline' && isOnline) return;
-
-    // Apply search query
-    const matchesSearch =
-      dev.hostname.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (dev.custom_user_name && dev.custom_user_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (dev.status_state?.current_user && dev.status_state.current_user.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (dev.status_state?.public_ip && dev.status_state.public_ip.includes(searchQuery));
-
-    if (!matchesSearch) return;
-
     if (dev.team_id) {
-      if (!teamMap.has(dev.team_id)) {
-        teamMap.set(dev.team_id, []);
-      }
-      teamMap.get(dev.team_id)!.push(dev);
+      teamCounts.set(dev.team_id, (teamCounts.get(dev.team_id) || 0) + 1);
     } else {
-      unassignedDevices.push(dev);
+      unassignedTotal += 1;
     }
   });
 
-  // Filter groups according to selectedTeamFilter
-  const visibleTeams = teams.filter((t) => {
-    if (selectedTeamFilter === 'all') return true;
-    if (selectedTeamFilter === 'unassigned') return false;
-    return t.id === selectedTeamFilter;
-  });
+  // Apply team, status, and search filters; sort online endpoints first so live feeds show on page 1
+  const filteredDevices = safeDevices
+    .filter((dev) => {
+      if (selectedTeamFilter === 'unassigned') {
+        if (dev.team_id) return false;
+      } else if (selectedTeamFilter !== 'all') {
+        if (dev.team_id !== selectedTeamFilter) return false;
+      }
 
-  const showUnassigned = selectedTeamFilter === 'all' || selectedTeamFilter === 'unassigned';
+      const isOnline = isDeviceOnline(dev.status_state);
+      if (statusFilter === 'online' && !isOnline) return false;
+      if (statusFilter === 'offline' && isOnline) return false;
+
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+
+      return (
+        dev.hostname.toLowerCase().includes(q) ||
+        (dev.custom_user_name && dev.custom_user_name.toLowerCase().includes(q)) ||
+        (dev.status_state?.current_user && dev.status_state.current_user.toLowerCase().includes(q)) ||
+        (dev.team_name && dev.team_name.toLowerCase().includes(q)) ||
+        (dev.status_state?.public_ip && dev.status_state.public_ip.includes(q))
+      );
+    })
+    .sort((a, b) => {
+      const aOnline = isDeviceOnline(a.status_state) ? 1 : 0;
+      const bOnline = isDeviceOnline(b.status_state) ? 1 : 0;
+      if (aOnline !== bOnline) return bOnline - aOnline;
+      const aName = (a.custom_user_name || a.hostname).toLowerCase();
+      const bName = (b.custom_user_name || b.hostname).toLowerCase();
+      return aName.localeCompare(bName);
+    });
 
   const totalCount = safeDevices.length;
   const onlineCount = safeDevices.filter((d) => isDeviceOnline(d.status_state)).length;
   const offlineCount = totalCount - onlineCount;
 
+  const totalPages = Math.max(1, Math.ceil(filteredDevices.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const pagedDevices = filteredDevices.slice(startIndex, startIndex + PAGE_SIZE);
+  const showingFrom = filteredDevices.length === 0 ? 0 : startIndex + 1;
+  const showingTo = startIndex + pagedDevices.length;
+
   return (
-    <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
+    <Box
+      sx={{
+        position: 'relative',
+        height: { xs: 'auto', md: 'calc(100vh - 34px)' },
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1,
+        overflow: { xs: 'visible', md: 'hidden' },
+      }}
+    >
       {loading && <LoadingOverlay message="Connecting to live monitoring feeds..." />}
 
-      {/* Header Bar */}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
+      {/* Compact Header Bar */}
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, flexShrink: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Typography
             variant="h6"
@@ -268,25 +308,13 @@ export default function LiveMonitoringPage() {
               color: '#0F172A',
               display: 'flex',
               alignItems: 'center',
-              gap: 1
+              gap: 0.75,
+              fontSize: '1.05rem',
             }}
           >
             <Videocam fontSize="small" sx={{ color: '#2563EB' }} />
             Live Screen Monitoring
           </Typography>
-          <Chip
-            label={`${onlineCount} Online`}
-            size="small"
-            icon={<FiberManualRecord sx={{ fontSize: 10, color: '#10B981 !important' }} />}
-            sx={{
-              height: 20,
-              fontSize: '0.62rem',
-              fontWeight: 700,
-              bgcolor: 'rgba(16, 185, 129, 0.08)',
-              color: '#10B981',
-              border: '1px solid rgba(16, 185, 129, 0.2)'
-            }}
-          />
         </Box>
 
         <Button
@@ -295,7 +323,7 @@ export default function LiveMonitoringPage() {
           startIcon={<Refresh fontSize="small" />}
           onClick={loadData}
           sx={{
-            height: 32,
+            height: 30,
             fontSize: '0.72rem',
             fontWeight: 600,
             textTransform: 'none',
@@ -312,129 +340,37 @@ export default function LiveMonitoringPage() {
         </Button>
       </Box>
 
-      {/* 4 Overview Stat Cards */}
-      <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-        {/* Stat 1: Online */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
-            <CardContent sx={{ p: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
-                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Live Online
-                </Typography>
-                <Box sx={{ width: 24, height: 24, borderRadius: 1, bgcolor: 'rgba(16,185,129,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <FiberManualRecord sx={{ color: '#10B981', fontSize: 12 }} />
-                </Box>
-              </Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#10B981', mb: 0.25 }}>
-                {onlineCount}
-              </Typography>
-              <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>
-                Endpoints ready for instant stream
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Stat 2: Offline */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
-            <CardContent sx={{ p: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
-                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Offline Clients
-                </Typography>
-                <Box sx={{ width: 24, height: 24, borderRadius: 1, bgcolor: 'rgba(100,116,139,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Computer sx={{ color: '#64748B', fontSize: 14 }} />
-                </Box>
-              </Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#64748B', mb: 0.25 }}>
-                {offlineCount}
-              </Typography>
-              <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>
-                Inactive or machine powered off
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Stat 3: Assigned Teams */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
-            <CardContent sx={{ p: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
-                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Active Teams
-                </Typography>
-                <Box sx={{ width: 24, height: 24, borderRadius: 1, bgcolor: '#EFF6FF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Group sx={{ color: '#2563EB', fontSize: 14 }} />
-                </Box>
-              </Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', mb: 0.25 }}>
-                {teams.length}
-              </Typography>
-              <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>
-                Organized departmental groups
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        {/* Stat 4: Stream Engine */}
-        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-          <Card sx={{ bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
-            <CardContent sx={{ p: 1.5 }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.75 }}>
-                <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                  Stream Protocol
-                </Typography>
-                <Box sx={{ width: 24, height: 24, borderRadius: 1, bgcolor: 'rgba(139,92,246,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Speed sx={{ color: '#8B5CF6', fontSize: 14 }} />
-                </Box>
-              </Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#8B5CF6', mb: 0.25 }}>
-                30 FPS
-              </Typography>
-              <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>
-                Ultra low-latency WebSocket feed
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
-
-      {/* Filter and Search Toolbar */}
-      <Card sx={{ p: 1.25, mb: 1.5, bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2.5 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5 }}>
-          {/* Left: Search & Filter Pills */}
-          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, flex: 1, minWidth: 280 }}>
+      {/* Filter, Team, and Grid FPS Toolbar */}
+      <Card sx={{ px: 1.25, py: 0.85, bgcolor: '#ffffff', border: '1px solid #E2E8F0', borderRadius: 2, flexShrink: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+          {/* Left: Search & Status Filter Pills */}
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, flex: 1, minWidth: 240 }}>
             <TextField
               size="small"
-              placeholder="Search hostname, user, or IP..."
+              placeholder="Search hostname, user, team, or IP..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               slotProps={{
                 input: {
                   startAdornment: (
                     <InputAdornment position="start">
-                      <Search sx={{ color: '#94A3B8', fontSize: 18 }} />
+                      <Search sx={{ color: '#94A3B8', fontSize: 17 }} />
                     </InputAdornment>
                   ),
-                  sx: { height: 32, fontSize: '0.75rem' }
+                  sx: { height: 30, fontSize: '0.74rem' }
                 },
               }}
-              sx={{ width: { xs: '100%', sm: 260 } }}
+              sx={{ width: { xs: '100%', sm: 230 } }}
             />
 
-            {/* Quick Status Chips */}
             <Box sx={{ display: 'flex', gap: 0.5 }}>
               <Chip
                 label="All"
                 size="small"
                 onClick={() => setStatusFilter('all')}
                 sx={{
-                  height: 26,
-                  fontSize: '0.68rem',
+                  height: 24,
+                  fontSize: '0.67rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   bgcolor: statusFilter === 'all' ? '#2563EB' : '#F1F5F9',
@@ -448,8 +384,8 @@ export default function LiveMonitoringPage() {
                 size="small"
                 onClick={() => setStatusFilter('online')}
                 sx={{
-                  height: 26,
-                  fontSize: '0.68rem',
+                  height: 24,
+                  fontSize: '0.67rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   bgcolor: statusFilter === 'online' ? '#10B981' : 'rgba(16,185,129,0.08)',
@@ -462,8 +398,8 @@ export default function LiveMonitoringPage() {
                 size="small"
                 onClick={() => setStatusFilter('offline')}
                 sx={{
-                  height: 26,
-                  fontSize: '0.68rem',
+                  height: 24,
+                  fontSize: '0.67rem',
                   fontWeight: 600,
                   cursor: 'pointer',
                   bgcolor: statusFilter === 'offline' ? '#64748B' : 'rgba(100,116,139,0.08)',
@@ -474,165 +410,177 @@ export default function LiveMonitoringPage() {
             </Box>
           </Box>
 
-          {/* Right: Team Select Dropdown */}
-          <FormControl size="small" sx={{ minWidth: 180 }}>
-            <InputLabel id="team-filter-label" sx={{ fontSize: '0.75rem' }}>Filter by Team</InputLabel>
-            <Select
-              labelId="team-filter-label"
-              value={selectedTeamFilter}
-              label="Filter by Team"
-              onChange={(e) => setSelectedTeamFilter(e.target.value)}
-              sx={{ height: 32, fontSize: '0.75rem' }}
-            >
-              <MenuItem value="all" sx={{ fontSize: '0.75rem' }}>
-                All Teams & Groups
-              </MenuItem>
-              {teams.map((t) => (
-                <MenuItem key={t.id} value={t.id} sx={{ fontSize: '0.75rem' }}>
-                  {t.name} ({teamMap.get(t.id)?.length || 0})
+          {/* Right: Grid FPS + Team Select Dropdown */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <FormControl size="small" sx={{ minWidth: 105 }}>
+              <InputLabel id="grid-fps-label" sx={{ fontSize: '0.74rem' }}>Grid FPS</InputLabel>
+              <Select
+                labelId="grid-fps-label"
+                value={gridFps}
+                label="Grid FPS"
+                onChange={(e) => setGridFps(Number(e.target.value))}
+                sx={{ height: 30, fontSize: '0.74rem' }}
+              >
+                {[5, 10, 15, 30].map((val) => (
+                  <MenuItem key={val} value={val} sx={{ fontSize: '0.74rem' }}>
+                    {val} FPS
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" sx={{ minWidth: 185 }}>
+              <InputLabel id="team-filter-label" sx={{ fontSize: '0.74rem' }}>Filter by Team</InputLabel>
+              <Select
+                labelId="team-filter-label"
+                value={selectedTeamFilter}
+                label="Filter by Team"
+                onChange={(e) => setSelectedTeamFilter(e.target.value)}
+                sx={{ height: 30, fontSize: '0.74rem' }}
+              >
+                <MenuItem value="all" sx={{ fontSize: '0.74rem' }}>
+                  All Teams ({safeDevices.length})
                 </MenuItem>
-              ))}
-              <MenuItem value="unassigned" sx={{ fontSize: '0.75rem' }}>
-                Unassigned ({unassignedDevices.length})
-              </MenuItem>
-            </Select>
-          </FormControl>
+                {teams.map((t) => (
+                  <MenuItem key={t.id} value={t.id} sx={{ fontSize: '0.74rem' }}>
+                    {t.name} ({teamCounts.get(t.id) || 0})
+                  </MenuItem>
+                ))}
+                <MenuItem value="unassigned" sx={{ fontSize: '0.74rem' }}>
+                  Unassigned ({unassignedTotal})
+                </MenuItem>
+              </Select>
+            </FormControl>
+          </Box>
         </Box>
       </Card>
 
-      {/* Loading Skeletons */}
+      {/* Main CCTV 2x2 Viewport Area (fills remaining height without page scroll) */}
       {loading ? (
-        <Grid container spacing={1.5}>
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={i}>
-              <Card sx={{ p: 1.5, border: '1px solid #E2E8F0' }}>
-                <Box sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
-                  <Skeleton variant="circular" width={32} height={32} />
-                  <Box sx={{ flex: 1 }}>
-                    <Skeleton width="60%" height={16} />
-                    <Skeleton width="40%" height={12} />
-                  </Box>
-                </Box>
-                <Skeleton variant="rounded" height={60} sx={{ mb: 1.5, borderRadius: 1 }} />
-                <Skeleton variant="rounded" height={30} sx={{ borderRadius: 1 }} />
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      ) : (
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-          {/* Teams Sections */}
-          {visibleTeams.map((team) => {
-            const teamDevices = teamMap.get(team.id) || [];
-            if (teamDevices.length === 0 && (searchQuery || statusFilter !== 'all')) return null;
-
-            return (
-              <Box key={team.id}>
-                {/* Team Section Header */}
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <Group sx={{ color: '#2563EB', fontSize: 18 }} />
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#0F172A' }}>
-                      {team.name}
-                    </Typography>
-                    <Chip
-                      label={`${teamDevices.length} ${teamDevices.length === 1 ? 'device' : 'devices'}`}
-                      size="small"
-                      sx={{ height: 18, fontSize: '0.62rem', bgcolor: '#EFF6FF', color: '#2563EB', fontWeight: 600 }}
-                    />
-                    {team.policy_name && (
-                      <Chip
-                        label={`Policy: ${team.policy_name}`}
-                        size="small"
-                        sx={{ height: 18, fontSize: '0.6rem', bgcolor: 'rgba(100, 116, 139, 0.08)', color: '#64748B' }}
-                      />
-                    )}
-                  </Box>
-                </Box>
-
-                {teamDevices.length === 0 ? (
-                  <Card sx={{ p: 2, border: '1px dashed #CBD5E1', textAlign: 'center', bgcolor: '#F8FAFC' }}>
-                    <Typography variant="caption" sx={{ color: '#94A3B8' }}>
-                      No devices currently match the filters in team "{team.name}".
-                    </Typography>
-                  </Card>
-                ) : (
-                  <Grid container spacing={1.5}>
-                    {teamDevices.map((device) => (
-                      <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={device.id}>
-                        <DeviceLiveCard
-                          device={device}
-                          onWatchLive={() => startStream(device)}
-                        />
-                      </Grid>
-                    ))}
-                  </Grid>
-                )}
-              </Box>
-            );
-          })}
-
-          {/* Unassigned Section */}
-          {showUnassigned && unassignedDevices.length > 0 && (
-            <Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-                <Computer sx={{ color: '#64748B', fontSize: 18 }} />
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#475569' }}>
-                  Unassigned Endpoints
-                </Typography>
-                <Chip
-                  label={`${unassignedDevices.length} ${unassignedDevices.length === 1 ? 'device' : 'devices'}`}
-                  size="small"
-                  sx={{ height: 18, fontSize: '0.62rem', bgcolor: 'rgba(100, 116, 139, 0.08)', color: '#64748B', fontWeight: 600 }}
-                />
-              </Box>
-
-              <Grid container spacing={1.5}>
-                {unassignedDevices.map((device) => (
-                  <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={device.id}>
-                    <DeviceLiveCard
-                      device={device}
-                      onWatchLive={() => startStream(device)}
-                    />
-                  </Grid>
-                ))}
-              </Grid>
-            </Box>
-          )}
-
-          {safeDevices.length === 0 && (
-            <Card sx={{ p: 5, textAlign: 'center', border: '1px solid #E2E8F0' }}>
-              <Videocam sx={{ fontSize: 42, color: '#CBD5E1', mb: 1 }} />
-              <Typography variant="subtitle1" sx={{ color: '#0F172A', fontWeight: 700 }}>
-                No Enrolled Endpoints Found
-              </Typography>
-              <Typography variant="caption" sx={{ color: '#94A3B8', display: 'block', mt: 0.5 }}>
-                Deploy the agent executable from Agent Config to enable live screen monitoring.
-              </Typography>
+        <Box
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' },
+            gridTemplateRows: { xs: 'auto', md: 'repeat(2, minmax(0, 1fr))' },
+            gap: 0,
+          }}
+        >
+          {[1, 2, 3, 4].map((i) => (
+            <Card key={i} sx={{ p: 1, bgcolor: '#0B1120', border: '1px solid #FFFFFF', borderRadius: 0, boxShadow: 'none', display: 'flex', flexDirection: 'column', minHeight: { xs: 240, md: 0 } }}>
+              <Skeleton variant="text" width="45%" height={20} sx={{ bgcolor: '#1E293B', mb: 0.75 }} />
+              <Skeleton variant="rectangular" sx={{ flex: 1, width: '100%', bgcolor: '#0F172A' }} />
             </Card>
-          )}
+          ))}
         </Box>
+      ) : filteredDevices.length === 0 ? (
+        <Card sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', p: 4, textAlign: 'center', border: '1px solid #E2E8F0', borderRadius: 0, boxShadow: 'none' }}>
+          <Videocam sx={{ fontSize: 42, color: '#CBD5E1', mb: 1 }} />
+          <Typography variant="subtitle1" sx={{ color: '#0F172A', fontWeight: 700 }}>
+            {safeDevices.length === 0 ? 'No Enrolled Endpoints Found' : 'No Matching Devices Found'}
+          </Typography>
+          <Typography variant="caption" sx={{ color: '#94A3B8', display: 'block', mt: 0.5 }}>
+            {safeDevices.length === 0
+              ? 'Deploy the agent executable from Agent Config to enable live screen monitoring.'
+              : 'Try switching the team filter, status filter, or search query.'}
+          </Typography>
+        </Card>
+      ) : (
+        <>
+          {/* 2x2 CCTV Wall Grid (4 cameras per page, non-scrolling, no gap) */}
+          <Box
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' },
+              gridTemplateRows: { xs: 'auto', md: 'repeat(2, minmax(0, 1fr))' },
+              gap: 0,
+            }}
+          >
+            {pagedDevices.map((device, idx) => (
+              <LiveScreenTile
+                key={device.id}
+                channelNumber={startIndex + idx + 1}
+                device={device}
+                targetFps={gridFps}
+                pausedByModal={activeDevice?.id === device.id}
+                onExpand={() => startStream(device)}
+              />
+            ))}
+
+            {/* Empty CCTV slots when current page has fewer than 4 feeds */}
+            {Array.from({ length: Math.max(0, PAGE_SIZE - pagedDevices.length) }).map((_, emptyIdx) => (
+              <Box
+                key={`empty-slot-${emptyIdx}`}
+                sx={{
+                  display: { xs: 'none', md: 'flex' },
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: 0,
+                  bgcolor: '#070B14',
+                  border: '1px solid #FFFFFF',
+                  color: '#475569',
+                  minHeight: 0,
+                }}
+              >
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', color: '#475569' }}>
+                  CH {String(startIndex + pagedDevices.length + emptyIdx + 1).padStart(2, '0')} • NO SIGNAL
+                </Typography>
+                <Typography sx={{ fontSize: '0.64rem', color: '#334155', mt: 0.25 }}>
+                  Empty channel slot
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+
+          {/* Compact Pagination Footer */}
+          <Card sx={{ px: 1.5, py: 0.65, border: '1px solid #E2E8F0', borderRadius: 2, bgcolor: '#ffffff', flexShrink: 0 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1 }}>
+              <Typography variant="caption" sx={{ color: '#64748B', fontWeight: 600, fontSize: '0.72rem' }}>
+                Showing <strong>{showingFrom}–{showingTo}</strong> of <strong>{filteredDevices.length}</strong> device{filteredDevices.length === 1 ? '' : 's'}
+                {selectedTeamFilter !== 'all' && (
+                  <> in <strong>{selectedTeamFilter === 'unassigned' ? 'Unassigned' : (teams.find(t => t.id === selectedTeamFilter)?.name || 'Selected Team')}</strong></>
+                )}
+              </Typography>
+
+              <Pagination
+                count={totalPages}
+                page={currentPage}
+                onChange={(_, value) => setPage(value)}
+                color="primary"
+                size="small"
+                shape="rounded"
+                showFirstButton
+                showLastButton
+              />
+            </Box>
+          </Card>
+        </>
       )}
 
-      {/* Live Stream Viewer Theater Modal */}
+      {/* Expanded Live Stream Theater Modal */}
       <Dialog
         open={Boolean(activeDevice)}
         onClose={handleCloseModal}
         maxWidth="lg"
         fullWidth
-        PaperProps={{
-          sx: {
-            borderRadius: 2,
-            bgcolor: '#0B132B',
-            color: '#F8FAFC',
-            overflow: 'hidden',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
-            border: '1px solid rgba(255,255,255,0.08)'
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: 2,
+              bgcolor: '#0B132B',
+              color: '#F8FAFC',
+              overflow: 'hidden',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
+              border: '1px solid rgba(255,255,255,0.08)'
+            }
           }
         }}
       >
         <div ref={modalContainerRef} style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-          {/* Stream Modal Header */}
           <DialogTitle
             sx={{
               p: 1.5,
@@ -719,7 +667,6 @@ export default function LiveMonitoringPage() {
             </Box>
           </DialogTitle>
 
-          {/* Canvas Display View */}
           <DialogContent
             sx={{
               p: 0,
@@ -772,7 +719,6 @@ export default function LiveMonitoringPage() {
             )}
           </DialogContent>
 
-          {/* Bottom Telemetry & Controls Bar */}
           <DialogActions
             sx={{
               p: 1.25,
@@ -829,151 +775,323 @@ export default function LiveMonitoringPage() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// Sub-component: Device Card in Grid
+// Sub-component: Auto-Streaming Live Screen Tile (4-up grid)
 // ─────────────────────────────────────────────────────────────
 
-interface DeviceLiveCardProps {
+interface LiveScreenTileProps {
+  channelNumber: number;
   device: Device;
-  onWatchLive: () => void;
+  targetFps: number;
+  pausedByModal: boolean;
+  onExpand: () => void;
 }
 
-function DeviceLiveCard({ device, onWatchLive }: DeviceLiveCardProps) {
+function LiveScreenTile({ channelNumber, device, targetFps, pausedByModal, onExpand }: LiveScreenTileProps) {
   const online = isDeviceOnline(device.status_state);
   const displayName = device.custom_user_name || device.status_state?.current_user || device.hostname;
+
+  const [manualPaused, setManualPaused] = useState(false);
+  const [hasFrame, setHasFrame] = useState(false);
+  const [agentOnline, setAgentOnline] = useState<boolean>(online);
+  const [liveFps, setLiveFps] = useState<number>(0);
+  const [tileError, setTileError] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const frameCountRef = useRef<number>(0);
+  const targetFpsRef = useRef<number>(targetFps);
+  targetFpsRef.current = targetFps;
+
+  const canStream = online && !manualPaused && !pausedByModal;
+
+  useEffect(() => {
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ command: 'SET_FPS', fps: targetFps }));
+    }
+  }, [targetFps]);
+
+  useEffect(() => {
+    if (!canStream) {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      setLiveFps(0);
+      return;
+    }
+
+    let cancelled = false;
+    let isDecoding = false;
+    setTileError(null);
+    setHasFrame(false);
+    frameCountRef.current = 0;
+
+    const ws = new WebSocket(getWsUrl(`/ws/live/viewer/${device.id}`));
+    wsRef.current = ws;
+    ws.binaryType = 'arraybuffer';
+
+    const fpsTimer = setInterval(() => {
+      if (!cancelled) {
+        setLiveFps(frameCountRef.current);
+        frameCountRef.current = 0;
+      }
+    }, 1000);
+
+    ws.onopen = () => {
+      if (cancelled) {
+        ws.close();
+        return;
+      }
+      setTileError(null);
+      ws.send(JSON.stringify({ command: 'SET_FPS', fps: targetFpsRef.current }));
+    };
+
+    ws.onmessage = (event) => {
+      if (cancelled) return;
+
+      if (typeof event.data === 'string') {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.event === 'agent_disconnected') {
+            setAgentOnline(false);
+            setHasFrame(false);
+            setTileError('Agent live socket disconnected.');
+          } else if (msg.event === 'status') {
+            setAgentOnline(Boolean(msg.agent_online));
+            if (!msg.agent_online) {
+              setTileError('Waiting for agent stream socket...');
+            } else {
+              setTileError(null);
+            }
+          }
+        } catch {
+          // Ignore
+        }
+        return;
+      }
+
+      if (event.data instanceof ArrayBuffer) {
+        frameCountRef.current += 1;
+        setAgentOnline(true);
+        setTileError(null);
+
+        if (isDecoding) return;
+        isDecoding = true;
+        const blob = new Blob([event.data], { type: 'image/jpeg' });
+        createImageBitmap(blob)
+          .then((bitmap) => {
+            if (cancelled) {
+              bitmap.close();
+              return;
+            }
+            const canvas = canvasRef.current;
+            if (canvas) {
+              if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                canvas.width = bitmap.width;
+                canvas.height = bitmap.height;
+              }
+              const ctx = canvas.getContext('2d', { alpha: false });
+              if (ctx) {
+                ctx.drawImage(bitmap, 0, 0);
+              }
+            }
+            bitmap.close();
+            setHasFrame(true);
+          })
+          .catch(() => {})
+          .finally(() => {
+            isDecoding = false;
+          });
+      }
+    };
+
+    ws.onerror = () => {
+      if (!cancelled) {
+        setTileError('Stream connection error.');
+      }
+    };
+
+    ws.onclose = () => {
+      if (!cancelled) {
+        setLiveFps(0);
+      }
+    };
+
+    return () => {
+      cancelled = true;
+      clearInterval(fpsTimer);
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+      if (wsRef.current === ws) {
+        wsRef.current = null;
+      }
+    };
+  }, [device.id, canStream]);
 
   return (
     <Card
       sx={{
-        borderRadius: 2.5,
-        border: '1px solid',
-        borderColor: online ? '#CBD5E1' : '#E2E8F0',
-        bgcolor: '#FFFFFF',
-        p: 1.5,
+        height: { xs: 280, md: '100%' },
+        minHeight: 0,
+        borderRadius: 0,
+        border: '1px solid #FFFFFF',
+        bgcolor: '#0B1120',
+        overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
-        height: '100%',
-        boxShadow: online ? '0 1px 3px rgba(15, 23, 42, 0.05)' : 'none',
-        transition: 'all 0.2s ease',
-        '&:hover': {
-          borderColor: '#2563EB',
-          boxShadow: '0 4px 14px rgba(37, 99, 235, 0.1)'
-        }
+        boxShadow: 'none',
       }}
     >
-      <Box>
-        {/* Card Header */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.25 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-            <Avatar
-              sx={{
-                width: 28,
-                height: 28,
-                bgcolor: online ? 'rgba(16, 185, 129, 0.1)' : 'rgba(100, 116, 139, 0.1)',
-                color: online ? '#10B981' : '#64748B'
-              }}
-            >
-              <Computer sx={{ fontSize: 16 }} />
-            </Avatar>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography
-                variant="subtitle2"
-                noWrap
-                sx={{ fontWeight: 700, color: '#0F172A', fontSize: '0.75rem', lineHeight: 1.2 }}
-              >
-                {displayName}
-              </Typography>
-              <Typography variant="caption" noWrap sx={{ color: '#64748B', fontSize: '0.62rem', display: 'block' }}>
-                {device.hostname}
-              </Typography>
-            </Box>
-          </Box>
-
+      {/* CCTV Channel Header Bar */}
+      <Box sx={{ px: 1.25, py: 0.55, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #1E293B', bgcolor: '#0F172A', flexShrink: 0, gap: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.85, minWidth: 0 }}>
           <Chip
-            label={online ? 'Online' : 'Offline'}
+            label={`CH ${String(channelNumber).padStart(2, '0')}`}
             size="small"
             sx={{
               height: 18,
-              fontSize: '0.6rem',
-              fontWeight: 700,
-              bgcolor: online ? 'rgba(16, 185, 129, 0.08)' : 'rgba(100, 116, 139, 0.08)',
-              color: online ? '#10B981' : '#64748B',
-              border: online ? '1px solid rgba(16, 185, 129, 0.2)' : '1px solid rgba(100, 116, 139, 0.15)'
+              fontSize: '0.58rem',
+              fontWeight: 800,
+              letterSpacing: 0.4,
+              bgcolor: online ? 'rgba(37, 99, 235, 0.22)' : 'rgba(100, 116, 139, 0.18)',
+              color: online ? '#93C5FD' : '#94A3B8',
+              borderRadius: 1,
+              flexShrink: 0,
+              '& .MuiChip-label': { px: 0.7 }
             }}
           />
+          <Avatar
+            sx={{
+              width: 22,
+              height: 22,
+              bgcolor: online ? 'rgba(16, 185, 129, 0.15)' : 'rgba(100, 116, 139, 0.15)',
+              color: online ? '#34D399' : '#64748B',
+              flexShrink: 0
+            }}
+          >
+            <Computer sx={{ fontSize: 13 }} />
+          </Avatar>
+          <Box sx={{ minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 0.75 }}>
+            <Typography variant="subtitle2" noWrap sx={{ fontWeight: 700, color: '#F8FAFC', fontSize: '0.76rem', lineHeight: 1.2 }}>
+              {displayName}
+            </Typography>
+            <Typography variant="caption" noWrap sx={{ color: '#94A3B8', fontSize: '0.62rem' }}>
+              {device.hostname} • {device.team_name || 'Unassigned'}
+            </Typography>
+          </Box>
         </Box>
 
-        {/* Micro-telemetry Box */}
-        <Box
-          sx={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 0.6,
-            mb: 1.5,
-            p: 1,
-            bgcolor: '#F8FAFC',
-            border: '1px solid #E2E8F0',
-            borderRadius: 1.5
-          }}
-        >
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>User</Typography>
-            <Typography variant="caption" noWrap sx={{ fontWeight: 600, color: '#0F172A', fontSize: '0.64rem', maxWidth: 120 }}>
-              {device.status_state?.current_user || 'None'}
-            </Typography>
-          </Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>IP Address</Typography>
-            <Typography variant="caption" sx={{ fontWeight: 600, color: '#0F172A', fontSize: '0.64rem' }}>
-              {device.status_state?.public_ip || 'N/A'}
-            </Typography>
-          </Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>Platform</Typography>
-            <Typography variant="caption" sx={{ fontWeight: 600, color: '#0F172A', fontSize: '0.64rem' }}>
-              {device.os_family} {device.os_version?.split(' ')[0] || ''}
-            </Typography>
-          </Box>
-          {device.status_state?.cpu_usage_percent !== undefined && (
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.64rem' }}>Usage</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 600, color: '#0F172A', fontSize: '0.64rem' }}>
-                CPU: {device.status_state.cpu_usage_percent.toFixed(0)}% • RAM: {device.status_state.ram_usage_percent?.toFixed(0) || 0}%
-              </Typography>
-            </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.35, flexShrink: 0 }}>
+          <Chip
+            icon={
+              <FiberManualRecord
+                sx={{
+                  fontSize: '8px !important',
+                  color: hasFrame && canStream ? '#EF4444 !important' : online ? '#10B981 !important' : '#64748B !important',
+                }}
+              />
+            }
+            label={
+              !online
+                ? 'Offline'
+                : manualPaused
+                  ? 'Paused'
+                  : hasFrame
+                    ? `LIVE • ${liveFps} FPS`
+                    : 'Connecting'
+            }
+            size="small"
+            sx={{
+              height: 19,
+              fontSize: '0.6rem',
+              fontWeight: 700,
+              bgcolor: !online
+                ? 'rgba(100, 116, 139, 0.18)'
+                : hasFrame && canStream
+                  ? 'rgba(239, 68, 68, 0.18)'
+                  : 'rgba(16, 185, 129, 0.16)',
+              color: !online ? '#94A3B8' : hasFrame && canStream ? '#FCA5A5' : '#34D399',
+            }}
+          />
+
+          {online && (
+            <Tooltip title={manualPaused ? 'Resume live preview' : 'Pause live preview'}>
+              <IconButton
+                size="small"
+                onClick={() => setManualPaused((prev) => !prev)}
+                sx={{ p: 0.3, color: manualPaused ? '#60A5FA' : '#94A3B8', '&:hover': { color: '#FFFFFF' } }}
+              >
+                {manualPaused ? <PlayArrow sx={{ fontSize: 15 }} /> : <Stop sx={{ fontSize: 15 }} />}
+              </IconButton>
+            </Tooltip>
           )}
+
+          <Tooltip title="Expand Full Screen View">
+            <IconButton
+              size="small"
+              onClick={onExpand}
+              disabled={!online && device.status !== 'Approved'}
+              sx={{ p: 0.3, color: '#60A5FA', '&:hover': { color: '#93C5FD' } }}
+            >
+              <OpenInFull sx={{ fontSize: 14 }} />
+            </IconButton>
+          </Tooltip>
         </Box>
       </Box>
 
-      {/* Action Button */}
-      <Button
-        variant="contained"
-        fullWidth
-        size="small"
-        startIcon={<Videocam sx={{ fontSize: 15 }} />}
-        onClick={onWatchLive}
-        disabled={!online && device.status !== 'Approved'}
+      {/* Live Screen Canvas Viewport (flex-1 scales inside CCTV quadrant) */}
+      <Box
+        onClick={() => (online || device.status === 'Approved') && onExpand()}
         sx={{
-          bgcolor: '#2563EB',
-          color: '#FFFFFF',
-          textTransform: 'none',
-          fontWeight: 700,
-          borderRadius: 1.5,
-          height: 30,
-          fontSize: '0.72rem',
-          boxShadow: 'none',
-          '&:hover': {
-            bgcolor: '#1D4ED8',
-            boxShadow: '0 2px 6px rgba(37, 99, 235, 0.2)'
-          },
-          '&.Mui-disabled': {
-            bgcolor: 'rgba(100, 116, 139, 0.1)',
-            color: '#94A3B8'
-          }
+          position: 'relative',
+          flex: 1,
+          minHeight: 0,
+          width: '100%',
+          bgcolor: '#030712',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          cursor: online ? 'pointer' : 'default',
         }}
       >
-        Watch Live
-      </Button>
+        <canvas
+          ref={canvasRef}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            display: hasFrame && canStream ? 'block' : 'none',
+          }}
+        />
+
+        {(!hasFrame || !canStream) && (
+          <Box sx={{ textAlign: 'center', px: 2 }}>
+            <Videocam sx={{ fontSize: 28, color: online ? '#334155' : '#1E293B', mb: 0.5 }} />
+            <Typography variant="caption" sx={{ color: '#94A3B8', display: 'block', fontSize: '0.68rem', fontWeight: 600 }}>
+              {!online
+                ? 'Device is currently offline'
+                : pausedByModal
+                  ? 'Viewing in expanded window...'
+                  : manualPaused
+                    ? 'Live preview paused'
+                    : tileError || (agentOnline ? 'Starting live stream...' : 'Waiting for agent stream...')}
+            </Typography>
+          </Box>
+        )}
+      </Box>
+
+      {/* Slim CCTV Telemetry Strip */}
+      <Box sx={{ px: 1.25, py: 0.35, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, bgcolor: '#0F172A', borderTop: '1px solid #1E293B', flexShrink: 0 }}>
+        <Typography variant="caption" noWrap sx={{ color: '#94A3B8', fontSize: '0.62rem' }}>
+          IP: <strong style={{ color: '#E2E8F0' }}>{device.status_state?.public_ip || 'N/A'}</strong> • {device.os_family}
+        </Typography>
+        <Typography variant="caption" sx={{ color: '#94A3B8', fontSize: '0.62rem', flexShrink: 0 }}>
+          CPU: <strong style={{ color: '#E2E8F0' }}>{device.status_state?.cpu_usage_percent !== undefined ? `${device.status_state.cpu_usage_percent.toFixed(0)}%` : '—'}</strong> • RAM:{' '}
+          <strong style={{ color: '#E2E8F0' }}>{device.status_state?.ram_usage_percent !== undefined ? `${device.status_state.ram_usage_percent.toFixed(0)}%` : '—'}</strong>
+        </Typography>
+      </Box>
     </Card>
   );
 }

@@ -37,6 +37,8 @@ class UserResponse(BaseModel):
     last_name: str
     role: str
     is_active: bool
+    is_deleted: bool = False
+    deleted_at: Optional[datetime] = None
     organization_id: UUID
     organization_name: Optional[str] = None
     team_id: Optional[UUID]

@@ -100,6 +100,8 @@ class User(Base):
     # Tier role: 'SuperAdmin' | 'Admin' | 'Employee' (custom role set via custom_role_id)
     role: Mapped[str] = mapped_column(String(50), default="Employee", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[created_at_dt]
     updated_at: Mapped[updated_at_dt]
 

@@ -261,9 +261,12 @@ export default function DevicesPage() {
     }
   };
 
+  const offlineCount = devices.filter(d => !isDeviceOnline(d.status_state)).length;
+
   const filteredDevices = devices.filter((d) => {
     if (selectedTeamFilter === 'all') return true;
     if (selectedTeamFilter === 'unassigned') return !d.team_id;
+    if (selectedTeamFilter === 'offline') return !isDeviceOnline(d.status_state);
     return d.team_id === selectedTeamFilter;
   });
 
@@ -339,6 +342,21 @@ export default function DevicesPage() {
                 color: selectedTeamFilter === 'unassigned' ? '#ffffff' : '#475569',
                 '&:hover': {
                   bgcolor: selectedTeamFilter === 'unassigned' ? '#475569' : 'rgba(100,116,139,0.15)',
+                },
+              }}
+            />
+
+            <Chip
+              label={`Offline (${offlineCount})`}
+              size="small"
+              onClick={() => setSelectedTeamFilter('offline')}
+              sx={{
+                fontWeight: 600,
+                cursor: 'pointer',
+                bgcolor: selectedTeamFilter === 'offline' ? '#EF4444' : 'rgba(239,68,68,0.08)',
+                color: selectedTeamFilter === 'offline' ? '#ffffff' : '#DC2626',
+                '&:hover': {
+                  bgcolor: selectedTeamFilter === 'offline' ? '#DC2626' : 'rgba(239,68,68,0.15)',
                 },
               }}
             />
@@ -737,43 +755,45 @@ export default function DevicesPage() {
                       <TableCell>
                         <Typography variant="caption">{d.status_state?.public_ip ?? '—'}</Typography>
                       </TableCell>
-                      <TableCell>
-                        <Tooltip title="View Details">
-                          <IconButton size="small" sx={{ color: 'secondary.main', mr: 0.5 }} onClick={() => {
-                            setSelectedDevice(d);
-                            setApprovalPolicyId('');
-                          }}>
-                            <Info fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                        {isAdminOrAbove && (
-                          <Tooltip title="Assign / Change Policy">
-                            <IconButton size="small" sx={{ color: '#2563EB', mr: 0.5 }} onClick={() => handleOpenPolicyChange(d)}>
-                              <Security fontSize="small" />
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                        <Box sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'nowrap', gap: 0.25 }}>
+                          <Tooltip title="View Details">
+                            <IconButton size="small" sx={{ color: 'secondary.main' }} onClick={() => {
+                              setSelectedDevice(d);
+                              setApprovalPolicyId('');
+                            }}>
+                              <Info fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                        )}
-                        {d.status !== 'Approved' && (
-                          <Tooltip title="Approve">
-                            <IconButton size="small" sx={{ color: '#10B981', mr: 0.5 }} onClick={() => handleApproveClick(d)}>
-                              <CheckCircle fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {d.status !== 'Blocked' && (
-                          <Tooltip title="Block">
-                            <IconButton size="small" sx={{ color: '#EF4444', mr: 0.5 }} onClick={() => handleBlock(d.id)}>
-                              <Block fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
-                        {isAdminOrAbove && (
-                          <Tooltip title="Delete Device">
-                            <IconButton size="small" sx={{ color: '#EF4444' }} onClick={() => setDeviceToDelete(d)}>
-                              <DeleteOutlined fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        )}
+                          {isAdminOrAbove && (
+                            <Tooltip title="Assign / Change Policy">
+                              <IconButton size="small" sx={{ color: '#2563EB' }} onClick={() => handleOpenPolicyChange(d)}>
+                                <Security fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {d.status !== 'Approved' && (
+                            <Tooltip title="Approve">
+                              <IconButton size="small" sx={{ color: '#10B981' }} onClick={() => handleApproveClick(d)}>
+                                <CheckCircle fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {d.status !== 'Blocked' && (
+                            <Tooltip title="Block">
+                              <IconButton size="small" sx={{ color: '#EF4444' }} onClick={() => handleBlock(d.id)}>
+                                <Block fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {isAdminOrAbove && (
+                            <Tooltip title="Delete Device">
+                              <IconButton size="small" sx={{ color: '#EF4444' }} onClick={() => setDeviceToDelete(d)}>
+                                <DeleteOutlined fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Box>
                       </TableCell>
                     </TableRow>
                   );

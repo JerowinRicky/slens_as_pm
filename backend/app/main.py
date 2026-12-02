@@ -58,11 +58,27 @@ app.mount("/storage", StaticFiles(directory=settings.STORAGE_PATH), name="storag
 async def ensure_schema_columns():
     """Ensure schema tables and columns exist in the active async database."""
     try:
-        from app.models.device import AgentConfig
+        from app.models.device import AgentConfig, AgentBuild
         from app.models.log import InputActivityLog
         async with async_engine.begin() as conn:
             await conn.run_sync(AgentConfig.__table__.create, checkfirst=True)
+            await conn.run_sync(AgentBuild.__table__.create, checkfirst=True)
             await conn.run_sync(InputActivityLog.__table__.create, checkfirst=True)
+            await conn.execute(
+                text("ALTER TABLE agent_configs ADD COLUMN IF NOT EXISTS max_devices INTEGER NULL")
+            )
+            await conn.execute(
+                text("ALTER TABLE devices ADD COLUMN IF NOT EXISTS build_id UUID NULL REFERENCES agent_builds(id) ON DELETE SET NULL")
+            )
+            await conn.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_devices_build_id ON devices (build_id)")
+            )
+            await conn.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE NOT NULL")
+            )
+            await conn.execute(
+                text("ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL")
+            )
             for col_name in (
                 "productive_applications",
                 "productive_websites",

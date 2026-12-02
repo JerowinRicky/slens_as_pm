@@ -1,5 +1,5 @@
 from typing import List, Optional
-from sqlalchemy import ForeignKey, String, BigInteger, Boolean, ARRAY, Float, DateTime
+from sqlalchemy import ForeignKey, String, BigInteger, Boolean, ARRAY, Float, DateTime, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from datetime import datetime
 from uuid import UUID
@@ -54,11 +54,31 @@ class AgentConfig(Base):
     keyboard_tracked_apps: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
     track_mouse_movement: Mapped[bool] = mapped_column(default=False, nullable=False)
     detect_mouse_jiggler: Mapped[bool] = mapped_column(default=False, nullable=False)
+    max_devices: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     created_at: Mapped[created_at_dt]
     updated_at: Mapped[updated_at_dt]
 
     # Relationships
     organization: Mapped["Organization"] = relationship(back_populates="agent_config")
+
+
+class AgentBuild(Base):
+    """Tracks packaged agent executables and their per-build device quota."""
+    __tablename__ = "agent_builds"
+
+    id: Mapped[uuid_pk]
+    organization_id: Mapped[UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    max_devices: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[created_at_dt]
+
+    # Relationships
+    organization: Mapped["Organization"] = relationship()
+    devices: Mapped[List["Device"]] = relationship(back_populates="agent_build")
 
 
 class Device(Base):
@@ -68,6 +88,9 @@ class Device(Base):
     organization_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
     policy_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("policies.id", ondelete="SET NULL"), nullable=True)
     team_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"), nullable=True)
+    build_id: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("agent_builds.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     hostname: Mapped[str] = mapped_column(String(255), nullable=False)
     os_family: Mapped[str] = mapped_column(String(50), nullable=False) # 'Windows', 'Linux', 'macOS'
     os_version: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -84,6 +107,7 @@ class Device(Base):
     organization: Mapped["Organization"] = relationship(back_populates="devices")
     policy: Mapped[Optional["Policy"]] = relationship(back_populates="devices")
     team: Mapped[Optional["Team"]] = relationship(back_populates="devices", lazy="selectin")
+    agent_build: Mapped[Optional["AgentBuild"]] = relationship(back_populates="devices")
     status_state: Mapped["DeviceStatus"] = relationship(back_populates="device", cascade="all, delete-orphan", uselist=False, lazy="selectin")
     heartbeats: Mapped[List["Heartbeat"]] = relationship(back_populates="device", cascade="all, delete-orphan")
     application_logs: Mapped[List["ApplicationLog"]] = relationship(back_populates="device", cascade="all, delete-orphan")

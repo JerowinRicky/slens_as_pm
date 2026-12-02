@@ -207,14 +207,7 @@ async def register(
 # List users in caller's organization
 # ──────────────────────────────────────────────
 
-@router.get("/users", response_model=List[UserResponse])
-async def list_org_users(
-    current_user: User = Depends(_admin_or_above),
-    db: AsyncSession = Depends(get_db),
-):
-    """Returns all users belonging to the caller's organization (or all users for SuperAdmin)."""
-    auth_service = AuthService(db)
-    users = await auth_service.list_users(caller=current_user)
+def _serialize_user_list(users: List[User]) -> List[UserResponse]:
     result = []
     for u in users:
         item = UserResponse.model_validate(u)
@@ -222,6 +215,28 @@ async def list_org_users(
         item.organization_name = u.organization.name if u.organization else None
         result.append(item)
     return result
+
+
+@router.get("/users", response_model=List[UserResponse])
+async def list_org_users(
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns all non-deleted users belonging to the caller's organization (or all users for SuperAdmin)."""
+    auth_service = AuthService(db)
+    users = await auth_service.list_users(caller=current_user)
+    return _serialize_user_list(users)
+
+
+@router.get("/users/history", response_model=List[UserResponse])
+async def list_deleted_users(
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns deleted users belonging to the caller's organization (or all deleted users for SuperAdmin)."""
+    auth_service = AuthService(db)
+    users = await auth_service.list_deleted_users(caller=current_user)
+    return _serialize_user_list(users)
 
 
 @router.patch("/users/{user_id}/status", response_model=UserResponse)
@@ -240,6 +255,28 @@ async def set_user_status(
     await audit.record(db, user_id=current_user.id, action=action, entity_affected="User",
                        details={"target_user_id": str(user_id), "target_email": user.email}, ip_address=ip_addr)
     return user
+
+
+@router.delete("/users/{user_id}")
+async def delete_user(
+    request: Request,
+    user_id: UUID,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Soft-delete a user account and move it to deleted history."""
+    auth_service = AuthService(db)
+    user = await auth_service.delete_user(user_id, caller=current_user)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="USER_DELETED",
+        entity_affected="User",
+        details={"target_user_id": str(user_id), "target_email": user.email},
+        ip_address=ip_addr,
+    )
+    return {"status": "success", "message": "User deleted"}
 
 
 # ──────────────────────────────────────────────
