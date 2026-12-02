@@ -20,13 +20,13 @@ import {
   getProductivityAnalytics, getTeams, getDevices,
   type ProductivityAnalyticsData, type Team, type Device
 } from '../services/empApi';
-import { StatCardSkeleton, ChartCardSkeleton } from '../components/Skeletons';
-import LoadingOverlay from '../components/LoadingOverlay';
+import { StatCardSkeleton, ChartCardSkeleton, TableRowsSkeleton } from '../components/Skeletons';
 
 const PRODUCTIVITY_COLORS = {
   Productive: '#10B981',
   Neutral: '#F59E0B',
   Unproductive: '#EF4444',
+  Uncategorized: '#64748B',
   Idle: '#94A3B8',
 };
 
@@ -69,6 +69,8 @@ export default function ProductivityPage() {
   const [timeframe, setTimeframe] = useState<string>('today');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
+  const [startTime, setStartTime] = useState<string>('00:00');
+  const [endTime, setEndTime] = useState<string>('23:59');
   const [selectedTeam, setSelectedTeam] = useState<string>('all');
   const [selectedDevice, setSelectedDevice] = useState<string>('all');
   const [productivityFilter, setProductivityFilter] = useState<string>('all');
@@ -96,6 +98,8 @@ export default function ProductivityPage() {
       timeframe,
       start_date: timeframe === 'custom' ? startDate : undefined,
       end_date: timeframe === 'custom' ? endDate : undefined,
+      start_time: timeframe === 'custom' && startTime ? startTime : undefined,
+      end_time: timeframe === 'custom' && endTime ? endTime : undefined,
       team_id: selectedTeam !== 'all' ? selectedTeam : undefined,
       device_id: selectedDevice !== 'all' ? selectedDevice : undefined,
       productivity_filter: productivityFilter !== 'all' ? productivityFilter : undefined,
@@ -114,7 +118,7 @@ export default function ProductivityPage() {
 
   useEffect(() => {
     fetchAnalytics();
-  }, [timeframe, startDate, endDate, selectedTeam, selectedDevice, productivityFilter]);
+  }, [timeframe, startDate, endDate, startTime, endTime, selectedTeam, selectedDevice, productivityFilter]);
 
   // Donut chart data
   const pieData = useMemo(() => {
@@ -123,6 +127,7 @@ export default function ProductivityPage() {
       { name: 'Productive', value: data.summary.productive_seconds, color: PRODUCTIVITY_COLORS.Productive },
       { name: 'Neutral', value: data.summary.neutral_seconds, color: PRODUCTIVITY_COLORS.Neutral },
       { name: 'Unproductive', value: data.summary.unproductive_seconds, color: PRODUCTIVITY_COLORS.Unproductive },
+      { name: 'Uncategorized', value: data.summary.uncategorized_seconds ?? 0, color: PRODUCTIVITY_COLORS.Uncategorized },
     ].filter(item => item.value > 0);
   }, [data?.summary]);
 
@@ -141,7 +146,7 @@ export default function ProductivityPage() {
     
     // Find active hours that have any activity
     const activeHours = data.hourly_timeline
-      .filter(item => (item.productive_minutes + item.neutral_minutes + item.unproductive_minutes + item.idle_minutes) > 0)
+      .filter(item => (item.productive_minutes + item.neutral_minutes + item.unproductive_minutes + (item.uncategorized_minutes ?? 0) + item.idle_minutes) > 0)
       .map(item => parseInt(item.hour.split(':')[0], 10));
 
     // Determine range: at least 09:00 to 19:00, or expanded to min/max active hours
@@ -223,12 +228,12 @@ export default function ProductivityPage() {
     if (activeTab === 0) {
       csvContent += 'Application Name,Category,Classification,Duration (Seconds),Active Users\n';
       filteredApps.forEach(a => {
-        csvContent += `"${a.app_name}","${a.category || ''}","${a.productivity || 'Neutral'}",${a.total_seconds},${(a as any).users_count || 1}\n`;
+        csvContent += `"${a.app_name}","${a.category || ''}","${a.productivity || 'Uncategorized'}",${a.total_seconds},${(a as any).users_count || 1}\n`;
       });
     } else if (activeTab === 1) {
       csvContent += 'Domain,Category,Classification,Duration (Seconds),Active Users\n';
       filteredSites.forEach(s => {
-        csvContent += `"${s.domain}","${s.category || ''}","${s.productivity || 'Neutral'}",${s.total_seconds},${(s as any).users_count || 1}\n`;
+        csvContent += `"${s.domain}","${s.category || ''}","${s.productivity || 'Uncategorized'}",${s.total_seconds},${(s as any).users_count || 1}\n`;
       });
     } else if (activeTab === 2) {
       csvContent += 'Employee/User,Hostname,Team,Active Time (Seconds),Productive Time (Seconds),Idle Time (Seconds),Score (%)\n';
@@ -259,38 +264,59 @@ export default function ProductivityPage() {
 
   const prodScore = data?.summary?.productivity_score ?? 0;
 
+  const renderSkeletonSections = () => (
+    <>
+      <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
+        {Array.from({ length: 5 }).map((_, i) => (
+          <Grid key={i} size={{ xs: 12, sm: 6, md: 2.4 }}>
+            <StatCardSkeleton />
+          </Grid>
+        ))}
+      </Grid>
+      <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
+        <Grid size={{ xs: 12, md: 8 }}>
+          <ChartCardSkeleton height={280} />
+        </Grid>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <ChartCardSkeleton height={280} />
+        </Grid>
+      </Grid>
+      <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <ChartCardSkeleton height={240} />
+        </Grid>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <ChartCardSkeleton height={240} />
+        </Grid>
+      </Grid>
+      <Card>
+        <TableContainer>
+          <Table size="small">
+            <TableBody>
+              <TableRowsSkeleton columns={5} rows={6} />
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Card>
+    </>
+  );
+
   if (initialLoading) {
     return (
-      <Box sx={{ p: 0.5, position: 'relative', minHeight: '80vh' }}>
-        <LoadingOverlay message="Analyzing productivity telemetry..." />
+      <Box sx={{ p: 0.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
           <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
             <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} />
             Productivity Analytics
           </Typography>
         </Box>
-        <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Grid key={i} size={{ xs: 12, sm: 6, md: 2.4 }}>
-              <StatCardSkeleton />
-            </Grid>
-          ))}
-        </Grid>
-        <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
-          <Grid size={{ xs: 12, md: 8 }}>
-            <ChartCardSkeleton height={260} />
-          </Grid>
-          <Grid size={{ xs: 12, md: 4 }}>
-            <ChartCardSkeleton height={260} />
-          </Grid>
-        </Grid>
+        {renderSkeletonSections()}
       </Box>
     );
   }
 
   return (
-    <Box sx={{ p: 0.5, position: 'relative' }}>
-      {loading && !initialLoading && <LoadingOverlay message="Updating metrics..." />}
+    <Box sx={{ p: 0.5 }}>
 
       {/* ── Page Header Toolbar ── */}
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
@@ -355,7 +381,15 @@ export default function ProductivityPage() {
                     key={p.id}
                     label={p.label}
                     size="small"
-                    onClick={() => setTimeframe(p.id)}
+                    onClick={() => {
+                      if (p.id === 'custom' && (!startDate || !endDate)) {
+                        const now = new Date();
+                        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                        if (!startDate) setStartDate(todayStr);
+                        if (!endDate) setEndDate(todayStr);
+                      }
+                      setTimeframe(p.id);
+                    }}
                     sx={{
                       height: 22,
                       fontSize: '0.68rem',
@@ -373,7 +407,7 @@ export default function ProductivityPage() {
               })}
 
               {timeframe === 'custom' && (
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, ml: 0.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, ml: 0.5, flexWrap: 'wrap' }}>
                   <TextField
                     label="From"
                     type="date"
@@ -382,6 +416,15 @@ export default function ProductivityPage() {
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
                     sx={{ width: 125, '& .MuiOutlinedInput-root': { height: 28, fontSize: '0.7rem' } }}
+                  />
+                  <TextField
+                    label="Start Time"
+                    type="time"
+                    size="small"
+                    slotProps={{ inputLabel: { shrink: true, sx: { fontSize: '0.72rem' } } }}
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    sx={{ width: 108, '& .MuiOutlinedInput-root': { height: 28, fontSize: '0.7rem' } }}
                   />
                   <Typography variant="caption" sx={{ color: '#94A3B8', fontSize: '0.65rem' }}>-</Typography>
                   <TextField
@@ -392,6 +435,15 @@ export default function ProductivityPage() {
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
                     sx={{ width: 125, '& .MuiOutlinedInput-root': { height: 28, fontSize: '0.7rem' } }}
+                  />
+                  <TextField
+                    label="End Time"
+                    type="time"
+                    size="small"
+                    slotProps={{ inputLabel: { shrink: true, sx: { fontSize: '0.72rem' } } }}
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    sx={{ width: 108, '& .MuiOutlinedInput-root': { height: 28, fontSize: '0.7rem' } }}
                   />
                 </Box>
               )}
@@ -447,6 +499,7 @@ export default function ProductivityPage() {
                   <MenuItem value="productive" sx={{ fontSize: '0.72rem' }}>Productive</MenuItem>
                   <MenuItem value="neutral" sx={{ fontSize: '0.72rem' }}>Neutral</MenuItem>
                   <MenuItem value="unproductive" sx={{ fontSize: '0.72rem' }}>Unproductive</MenuItem>
+                  <MenuItem value="uncategorized" sx={{ fontSize: '0.72rem' }}>Uncategorized</MenuItem>
                 </Select>
               </FormControl>
             </Box>
@@ -454,6 +507,8 @@ export default function ProductivityPage() {
         </CardContent>
       </Card>
 
+      {loading ? renderSkeletonSections() : (
+        <>
       {/* ── Top 5 KPI Stat Cards (Matching Dashboard StatCard layout) ── */}
       <Grid container spacing={1.5} sx={{ mb: 1.5 }}>
         {/* Productivity Score */}
@@ -630,6 +685,7 @@ export default function ProductivityPage() {
                       <Bar dataKey="productive_minutes" name="Productive" stackId="a" fill={PRODUCTIVITY_COLORS.Productive} radius={[0, 0, 0, 0]} />
                       <Bar dataKey="neutral_minutes" name="Neutral" stackId="a" fill={PRODUCTIVITY_COLORS.Neutral} />
                       <Bar dataKey="unproductive_minutes" name="Unproductive" stackId="a" fill={PRODUCTIVITY_COLORS.Unproductive} />
+                      <Bar dataKey="uncategorized_minutes" name="Uncategorized" stackId="a" fill={PRODUCTIVITY_COLORS.Uncategorized} />
                       <Bar dataKey="idle_minutes" name="Idle" stackId="a" fill={PRODUCTIVITY_COLORS.Idle} radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -689,6 +745,7 @@ export default function ProductivityPage() {
                       { label: 'Productive', color: PRODUCTIVITY_COLORS.Productive, sec: data?.summary?.productive_seconds ?? 0 },
                       { label: 'Neutral', color: PRODUCTIVITY_COLORS.Neutral, sec: data?.summary?.neutral_seconds ?? 0 },
                       { label: 'Unproductive', color: PRODUCTIVITY_COLORS.Unproductive, sec: data?.summary?.unproductive_seconds ?? 0 },
+                      { label: 'Uncategorized', color: PRODUCTIVITY_COLORS.Uncategorized, sec: data?.summary?.uncategorized_seconds ?? 0 },
                     ].map(({ label, color, sec }) => (
                       <Box key={label} sx={{ textAlign: 'center' }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
@@ -1136,11 +1193,7 @@ export default function ProductivityPage() {
                   </TableRow>
                 ) : (
                   filteredApps.map((app, idx) => {
-                    const color = app.productivity === 'Productive'
-                      ? '#10B981'
-                      : app.productivity === 'Unproductive'
-                        ? '#EF4444'
-                        : '#F59E0B';
+                    const color = PRODUCTIVITY_COLORS[app.productivity as keyof typeof PRODUCTIVITY_COLORS] || PRODUCTIVITY_COLORS.Uncategorized;
                     return (
                       <TableRow key={idx} hover>
                         <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>
@@ -1151,7 +1204,7 @@ export default function ProductivityPage() {
                         </TableCell>
                         <TableCell sx={{ py: 0.5 }}>
                           <Chip
-                            label={app.productivity || 'Neutral'}
+                            label={app.productivity || 'Uncategorized'}
                             size="small"
                             sx={{
                               height: 16,
@@ -1198,11 +1251,7 @@ export default function ProductivityPage() {
                   </TableRow>
                 ) : (
                   filteredSites.map((site, idx) => {
-                    const color = site.productivity === 'Productive'
-                      ? '#10B981'
-                      : site.productivity === 'Unproductive'
-                        ? '#EF4444'
-                        : '#F59E0B';
+                    const color = PRODUCTIVITY_COLORS[site.productivity as keyof typeof PRODUCTIVITY_COLORS] || PRODUCTIVITY_COLORS.Uncategorized;
                     return (
                       <TableRow key={idx} hover>
                         <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600, color: '#2563EB' }}>
@@ -1213,7 +1262,7 @@ export default function ProductivityPage() {
                         </TableCell>
                         <TableCell sx={{ py: 0.5 }}>
                           <Chip
-                            label={site.productivity || 'Neutral'}
+                            label={site.productivity || 'Uncategorized'}
                             size="small"
                             sx={{
                               height: 16,
@@ -1479,7 +1528,7 @@ export default function ProductivityPage() {
                   </TableRow>
                 ) : (
                   filteredRecentApps.map((log) => {
-                    const color = PRODUCTIVITY_COLORS[log.productivity_status as keyof typeof PRODUCTIVITY_COLORS] || '#F59E0B';
+                    const color = PRODUCTIVITY_COLORS[log.productivity_status as keyof typeof PRODUCTIVITY_COLORS] || PRODUCTIVITY_COLORS.Uncategorized;
                     return (
                       <TableRow key={log.id} hover>
                         <TableCell sx={{ py: 0.6 }}>
@@ -1530,6 +1579,8 @@ export default function ProductivityPage() {
           </TableContainer>
         )}
       </Card>
+        </>
+      )}
     </Box>
   );
 }

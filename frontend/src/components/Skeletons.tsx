@@ -101,3 +101,60 @@ export function PolicyCardSkeleton() {
     </Card>
   );
 }
+
+export function AppShellSkeleton() {
+  return (
+    <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#F8FAFC' }}>
+      {/* Sidebar Skeleton */}
+      <Box
+        sx={{
+          width: 215,
+          flexShrink: 0,
+          bgcolor: '#ffffff',
+          borderRight: '1px solid #E2E8F0',
+          p: 1.5,
+          display: { xs: 'none', sm: 'flex' },
+          flexDirection: 'column',
+          gap: 1.5,
+        }}
+      >
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 1 }}>
+          <Skeleton variant="rounded" width={120} height={28} />
+        </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, flex: 1 }}>
+          {Array.from({ length: 9 }).map((_, i) => (
+            <Skeleton key={i} variant="rounded" height={34} sx={{ borderRadius: '10px' }} />
+          ))}
+        </Box>
+        <Skeleton variant="rounded" height={44} sx={{ borderRadius: '10px' }} />
+      </Box>
+
+      {/* Main Content Skeleton */}
+      <Box sx={{ flexGrow: 1, p: 2 }}>
+        <Skeleton variant="text" width={200} height={32} sx={{ mb: 2 }} />
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
+            gap: 1.5,
+            mb: 2,
+          }}
+        >
+          {Array.from({ length: 4 }).map((_, i) => (
+            <StatCardSkeleton key={i} />
+          ))}
+        </Box>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' },
+            gap: 1.5,
+          }}
+        >
+          <ChartCardSkeleton height={280} />
+          <ChartCardSkeleton height={280} />
+        </Box>
+      </Box>
+    </Box>
+  );
+}

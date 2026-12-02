@@ -22,7 +22,6 @@ import {
   getErrorMessage, isDeviceOnline, type DashboardSummaryData, type ProductivityOverview, type TopApp, type TopSite, type AlertItem, type Device, type DateRange
 } from '../services/empApi';
 import { StatCardSkeleton, ChartCardSkeleton, ListRowsSkeleton } from '../components/Skeletons';
-import LoadingOverlay from '../components/LoadingOverlay';
 import { Skeleton } from '@mui/material';
 
 interface StatCardProps {
@@ -33,7 +32,7 @@ interface StatCardProps {
   color: string;
 }
 
-const COLORS = { Productive: '#10B981', Neutral: '#F59E0B', Unproductive: '#EF4444' };
+const COLORS = { Productive: '#10B981', Neutral: '#F59E0B', Unproductive: '#EF4444', Uncategorized: '#64748B' };
 const SEVERITY_COLOR: Record<string, string> = {
   Critical: '#EF4444', High: '#F97316', Medium: '#F59E0B', Low: '#3B82F6',
 };
@@ -368,19 +367,22 @@ export default function DashboardPage() {
 
   // Widget rendering helpers
   const renderProductivityWidget = (w: WidgetConfig) => {
+    const uncatSec = productivity?.uncategorized ?? 0;
     const pieData = productivity ? [
       { name: 'Productive', value: productivity.productive, fill: COLORS.Productive },
       { name: 'Neutral', value: productivity.neutral, fill: COLORS.Neutral },
       { name: 'Unproductive', value: productivity.unproductive, fill: COLORS.Unproductive },
+      ...(uncatSec > 0 ? [{ name: 'Uncategorized', value: uncatSec, fill: COLORS.Uncategorized }] : []),
     ] : [];
 
     const radialData = productivity ? [
+      ...(uncatSec > 0 ? [{ name: 'Uncategorized', value: Math.round(uncatSec / 60), fill: COLORS.Uncategorized }] : []),
       { name: 'Unproductive', value: Math.round(productivity.unproductive / 60), fill: COLORS.Unproductive },
       { name: 'Neutral', value: Math.round(productivity.neutral / 60), fill: COLORS.Neutral },
       { name: 'Productive', value: Math.round(productivity.productive / 60), fill: COLORS.Productive },
     ] : [];
 
-    const hasData = productivity && (productivity.productive > 0 || productivity.neutral > 0 || productivity.unproductive > 0);
+    const hasData = productivity && (productivity.productive > 0 || productivity.neutral > 0 || productivity.unproductive > 0 || uncatSec > 0);
 
     return (
       <Card sx={{ height: 320, display: 'flex', flexDirection: 'column' }}>
@@ -466,7 +468,8 @@ export default function DashboardPage() {
     const getProductivityColor = (prodStatus?: string) => {
       if (prodStatus === 'Productive') return '#10B981';
       if (prodStatus === 'Unproductive') return '#EF4444';
-      return '#F59E0B';
+      if (prodStatus === 'Neutral') return '#F59E0B';
+      return '#64748B';
     };
 
     return (
@@ -545,7 +548,7 @@ export default function DashboardPage() {
                           <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }}>{app.category || 'N/A'}</TableCell>
                           <TableCell sx={{ py: 0.5 }}>
                             <Chip
-                              label={app.productivity || 'Neutral'}
+                              label={app.productivity || 'Uncategorized'}
                               size="small"
                               sx={{
                                 height: 16,
@@ -575,7 +578,8 @@ export default function DashboardPage() {
     const getProductivityColor = (prodStatus?: string) => {
       if (prodStatus === 'Productive') return '#10B981';
       if (prodStatus === 'Unproductive') return '#EF4444';
-      return '#F59E0B';
+      if (prodStatus === 'Neutral') return '#F59E0B';
+      return '#64748B';
     };
 
     return (
@@ -652,7 +656,7 @@ export default function DashboardPage() {
                           <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>{site.domain}</TableCell>
                           <TableCell sx={{ py: 0.5 }}>
                             <Chip
-                              label={site.productivity || 'Neutral'}
+                              label={site.productivity || 'Uncategorized'}
                               size="small"
                               sx={{
                                 height: 16,
@@ -1106,8 +1110,7 @@ export default function DashboardPage() {
 
   if (initialLoading) {
     return (
-      <Box sx={{ p: 0.5, position: 'relative', minHeight: '80vh' }}>
-        <LoadingOverlay message="Aggregating telemetry..." />
+      <Box sx={{ p: 0.5 }}>
         <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
           Live Dashboard
         </Typography>

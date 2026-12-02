@@ -18,7 +18,6 @@ import {
   type Policy
 } from '../services/empApi';
 import { FormFieldSkeleton, PolicyCardSkeleton } from '../components/Skeletons';
-import LoadingOverlay from '../components/LoadingOverlay';
 import { useAuth } from '../context/AuthContext';
 
 const DEFAULT_FORM = {
@@ -322,8 +321,7 @@ export default function PoliciesPage() {
     categoryTab === 0 ? '#10B981' : categoryTab === 1 ? '#F59E0B' : '#EF4444';
 
   return (
-    <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
-      {loading && <LoadingOverlay message="Loading monitoring policies..." />}
+    <Box sx={{ p: 0.5 }}>
       <Typography variant="h6" sx={{ mb: 1.5, fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
         <PolicyIcon fontSize="small" sx={{ color: '#2563EB' }} />
         Policy & Productivity Management

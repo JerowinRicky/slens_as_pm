@@ -12,7 +12,7 @@ import {
   getCustomRoles, createCustomRole, updateCustomRole, deleteCustomRole,
   getPermissionCatalogue, type CustomRole, type RolePermissions, getErrorMessage,
 } from '../services/empApi';
-import LoadingOverlay from './LoadingOverlay';
+import { FormFieldSkeleton } from './Skeletons';
 
 // Permission groups for UI rendering
 const PERMISSION_GROUPS: { label: string; icon: React.ReactNode; keys: (keyof RolePermissions)[] }[] = [
@@ -154,9 +154,7 @@ export default function RolesSection({ onRolesChanged }: { onRolesChanged?: () =
   const enabledCount = Object.values(draftPerms).filter(Boolean).length;
 
   return (
-    <Box sx={{ position: 'relative', minHeight: '60vh' }}>
-      {loading && <LoadingOverlay message="Loading roles..." />}
-
+    <Box sx={{ minHeight: '60vh' }}>
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
@@ -260,7 +258,19 @@ export default function RolesSection({ onRolesChanged }: { onRolesChanged?: () =
         </Box>
 
         {/* ── Right Panel: Role Editor ── */}
-        {(isCreating || selectedRole) && (
+        {loading ? (
+          <Card sx={{ flex: 1, borderRadius: 3, border: '1px solid #E2E8F0', background: '#ffffff' }}>
+            <CardContent sx={{ p: 2.5 }}>
+              <Skeleton variant="text" width={180} height={28} sx={{ mb: 2 }} />
+              <FormFieldSkeleton height={40} />
+              <FormFieldSkeleton height={40} />
+              <Skeleton variant="text" width={140} height={20} sx={{ mb: 1.5 }} />
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <Skeleton key={idx} variant="rounded" height={52} sx={{ mb: 1.25, borderRadius: 2 }} />
+              ))}
+            </CardContent>
+          </Card>
+        ) : (isCreating || selectedRole) && (
           <Card
             sx={{
               flex: 1, borderRadius: 3,

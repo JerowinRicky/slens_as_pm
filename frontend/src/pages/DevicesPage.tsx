@@ -21,7 +21,6 @@ import {
   type Device, type Policy, type Team
 } from '../services/empApi';
 import { useAuth } from '../context/AuthContext';
-import LoadingOverlay from '../components/LoadingOverlay';
 
 const STATUS_STYLE: Record<string, { color: string; bg: string }> = {
   Approved: { color: '#10B981', bg: 'rgba(16,185,129,0.12)' },
@@ -271,8 +270,7 @@ export default function DevicesPage() {
   });
 
   return (
-    <Box sx={{ position: 'relative', minHeight: loading ? '80vh' : undefined }}>
-      {loading && <LoadingOverlay message="Loading devices..." />}
+    <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }}>Device Inventory</Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

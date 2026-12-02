@@ -17,7 +17,7 @@ import {
   getAgentDeviceLimit, updateAgentDeviceLimit,
   type Organization, type UserAccount, type AgentBuildResult
 } from '../services/empApi';
-import LoadingOverlay from '../components/LoadingOverlay';
+import { FormFieldSkeleton } from '../components/Skeletons';
 
 export default function AgentConfigPage() {
   const { user } = useAuth();
@@ -429,16 +429,7 @@ export default function AgentConfigPage() {
   const selectedOrg = orgs.find(o => o.id === selectedOrgId);
 
   return (
-    <Box
-      sx={{
-        p: 2,
-        position: 'relative',
-        minHeight: loading ? '80vh' : undefined,
-        height: loading ? '80vh' : undefined,
-        overflow: loading ? 'hidden' : undefined,
-      }}
-    >
-      {loading && <LoadingOverlay message="Loading agent configuration..." />}
+    <Box sx={{ p: 2 }}>
       {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
         <Box>
@@ -452,6 +443,7 @@ export default function AgentConfigPage() {
             variant="outlined"
             startIcon={<History />}
             onClick={handleOpenHistory}
+            disabled={loading}
             sx={{
               borderColor: '#E2E8F0',
               color: '#334155',
@@ -464,6 +456,31 @@ export default function AgentConfigPage() {
         </Tooltip>
       </Box>
 
+      {loading ? (
+        <Grid container spacing={3}>
+          <Grid size={{ xs: 12, md: 7 }}>
+            <Card>
+              <CardContent sx={{ p: 3 }}>
+                <Skeleton variant="text" width={220} height={28} sx={{ mb: 2.5 }} />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton height={72} />
+                <FormFieldSkeleton height={90} />
+                <FormFieldSkeleton height={90} sx={{ mb: 0 }} />
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12, md: 5 }}>
+            <Card>
+              <CardContent sx={{ p: 3 }}>
+                <Skeleton variant="text" width={180} height={28} sx={{ mb: 2 }} />
+                <FormFieldSkeleton height={44} />
+                <Skeleton variant="rounded" width="100%" height={140} />
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      ) : (
       <Grid container spacing={3}>
         {/* Left Column: Organization & Config */}
         <Grid size={{ xs: 12, md: 7 }}>
@@ -906,6 +923,7 @@ export default function AgentConfigPage() {
           </Card>
         </Grid>
       </Grid>
+      )}
 
       {/* Send via Email Dialog */}
       <Dialog open={mailDialogOpen} onClose={() => setMailDialogOpen(false)} maxWidth="sm" fullWidth>

@@ -13,7 +13,6 @@ import {
   getDevices, getTeams, isDeviceOnline,
   type Device, type Team
 } from '../services/empApi';
-import LoadingOverlay from '../components/LoadingOverlay';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 const PAGE_SIZE = 4;
@@ -295,8 +294,6 @@ export default function LiveMonitoringPage() {
         overflow: { xs: 'visible', md: 'hidden' },
       }}
     >
-      {loading && <LoadingOverlay message="Connecting to live monitoring feeds..." />}
-
       {/* Compact Header Bar */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, flexShrink: 0 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

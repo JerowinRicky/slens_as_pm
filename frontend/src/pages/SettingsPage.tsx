@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Box, Card, CardContent, Typography, TextField, Button, Grid,
   FormControl, InputLabel, Select, MenuItem, InputAdornment, IconButton,
-  Alert, CircularProgress, Tabs, Tab, Chip
+  Alert, CircularProgress, Tabs, Tab, Chip, Skeleton
 } from '@mui/material';
 import {
   Email, Save, Send, Visibility, VisibilityOff, Settings as SettingsIcon
@@ -12,7 +12,7 @@ import {
   getMailTemplates, updateMailTemplates,
   type MailConfig, type MailTemplatesConfig
 } from '../services/empApi';
-import LoadingOverlay from '../components/LoadingOverlay';
+import { FormFieldSkeleton } from '../components/Skeletons';
 
 const DEFAULT_TEMPLATES: MailTemplatesConfig = {
   agent_invitation: {
@@ -196,16 +196,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <Box
-      sx={{
-        p: 2,
-        position: 'relative',
-        minHeight: loading ? '80vh' : undefined,
-        height: loading ? '80vh' : undefined,
-        overflow: loading ? 'hidden' : undefined,
-      }}
-    >
-      {loading && <LoadingOverlay message="Loading system settings..." />}
+    <Box sx={{ p: 2 }}>
       {/* Header */}
       <Box sx={{ mb: 2 }}>
         <Typography variant="h5" sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -226,7 +217,39 @@ export default function SettingsPage() {
         </Tabs>
       </Box>
 
-      {tabValue === 0 && (
+      {tabValue === 0 && loading ? (
+        <Grid container spacing={3}>
+          <Grid size={{ xs: 12, md: 8 }}>
+            <Card>
+              <CardContent sx={{ p: 3 }}>
+                <Skeleton variant="text" width={220} height={28} sx={{ mb: 2.5 }} />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton height={44} sx={{ mb: 0 }} />
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <Card>
+              <CardContent sx={{ p: 3 }}>
+                <Skeleton variant="text" width={160} height={28} sx={{ mb: 2 }} />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton height={42} sx={{ mb: 0 }} />
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12 }}>
+            <Card>
+              <CardContent sx={{ p: 3 }}>
+                <Skeleton variant="text" width={210} height={28} sx={{ mb: 2 }} />
+                <FormFieldSkeleton />
+                <FormFieldSkeleton height={160} sx={{ mb: 0 }} />
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      ) : tabValue === 0 && (
         <Grid container spacing={3}>
           {/* Main SMTP Configuration Card */}
           <Grid size={{ xs: 12, md: 8 }}>

@@ -14,6 +14,53 @@ MAX_SEGMENT_DURATION_SECONDS = 43200  # 12 hours max for a single continuous act
 MAX_CLOCK_SKEW = timedelta(minutes=15)
 
 
+def evaluate_app_status(pol, app_name: Optional[str]) -> str:
+    """Classify an application name against a Policy's 3-tier lists, defaulting to Uncategorized."""
+    if not pol:
+        return "Uncategorized"
+    a_low = (app_name or "").strip().lower()
+    if not a_low:
+        return "Uncategorized"
+    prod = [p.strip().lower() for p in (pol.productive_applications or []) if p and p.strip()]
+    unprod = [
+        u.strip().lower()
+        for u in (pol.unproductive_applications or pol.blacklisted_applications or [])
+        if u and u.strip()
+    ]
+    neut = [n.strip().lower() for n in (pol.neutral_applications or []) if n and n.strip()]
+    if any(p in a_low or a_low in p for p in prod):
+        return "Productive"
+    if any(u in a_low or a_low in u for u in unprod):
+        return "Unproductive"
+    if any(n in a_low or a_low in n for n in neut):
+        return "Neutral"
+    return "Uncategorized"
+
+
+def evaluate_site_status(pol, domain: Optional[str], url: Optional[str] = None) -> str:
+    """Classify a domain/URL against a Policy's 3-tier lists, defaulting to Uncategorized."""
+    if not pol:
+        return "Uncategorized"
+    d_low = (domain or "").strip().lower()
+    u_low = (url or "").strip().lower()
+    if not d_low and not u_low:
+        return "Uncategorized"
+    prod = [p.strip().lower() for p in (pol.productive_websites or []) if p and p.strip()]
+    unprod = [
+        u.strip().lower()
+        for u in (pol.unproductive_websites or pol.blacklisted_websites or [])
+        if u and u.strip()
+    ]
+    neut = [n.strip().lower() for n in (pol.neutral_websites or []) if n and n.strip()]
+    if any((d_low and (p in d_low or d_low in p)) or (u_low and p in u_low) for p in prod):
+        return "Productive"
+    if any((d_low and (u in d_low or d_low in u)) or (u_low and u in u_low) for u in unprod):
+        return "Unproductive"
+    if any((d_low and (n in d_low or d_low in n)) or (u_low and n in u_low) for n in neut):
+        return "Neutral"
+    return "Uncategorized"
+
+
 class TrackingService:
     def __init__(self, db: AsyncSession):
         self.log_repo = LogRepository(db)
@@ -73,20 +120,10 @@ class TrackingService:
         except Exception:
             policy = None
 
-        prod_apps = [p.lower() for p in (policy.productive_applications or [])] if policy else []
         unprod_apps = [u.lower() for u in (policy.unproductive_applications or policy.blacklisted_applications or [])] if policy else []
-        neutral_apps = [n.lower() for n in (policy.neutral_applications or [])] if policy else []
 
         for log in logs:
-            app_name = (log.get("app_name") or "").lower()
-            if any(p in app_name or app_name in p for p in prod_apps):
-                log["productivity_status"] = "Productive"
-            elif any(u in app_name or app_name in u for u in unprod_apps):
-                log["productivity_status"] = "Unproductive"
-            elif any(n in app_name or app_name in n for n in neutral_apps):
-                log["productivity_status"] = "Neutral"
-            else:
-                log["productivity_status"] = log.get("productivity_status") or "Neutral"
+            log["productivity_status"] = evaluate_app_status(policy, log.get("app_name"))
 
         # Save application logs
         await self.log_repo.create_application_logs(device_id, logs)
@@ -117,21 +154,10 @@ class TrackingService:
         except Exception:
             policy = None
 
-        prod_sites = [p.lower() for p in (policy.productive_websites or [])] if policy else []
         unprod_sites = [u.lower() for u in (policy.unproductive_websites or policy.blacklisted_websites or [])] if policy else []
-        neutral_sites = [n.lower() for n in (policy.neutral_websites or [])] if policy else []
 
         for log in logs:
-            domain = (log.get("domain") or "").lower()
-            url = (log.get("url") or "").lower()
-            if any(p in domain or p in url for p in prod_sites):
-                log["productivity_status"] = "Productive"
-            elif any(u in domain or u in url for u in unprod_sites):
-                log["productivity_status"] = "Unproductive"
-            elif any(n in domain or n in url for n in neutral_sites):
-                log["productivity_status"] = "Neutral"
-            else:
-                log["productivity_status"] = log.get("productivity_status") or "Neutral"
+            log["productivity_status"] = evaluate_site_status(policy, log.get("domain"), log.get("url"))
 
         # Save browser logs
         await self.log_repo.create_browser_logs(device_id, logs)

@@ -18,7 +18,7 @@ import {
   type UserAccount, type CustomRole, getAuditLogs, type AuditLog,
 } from '../services/empApi';
 import { useAuth } from '../context/AuthContext';
-import LoadingOverlay from '../components/LoadingOverlay';
+import { FormFieldSkeleton, TableRowsSkeleton } from '../components/Skeletons';
 import RolesSection from '../components/RolesSection';
 
 const BASE_ROLES = ['Admin', 'Employee'];
@@ -201,9 +201,7 @@ export default function OrganizationPage() {
   const roleOptions = isSuperAdmin ? SUPER_ROLES : BASE_ROLES;
 
   return (
-    <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
-      {loading && <LoadingOverlay message="Loading organization data..." />}
-
+    <Box sx={{ p: 0.5 }}>
       <Box sx={{ mb: 2 }}>
         <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em' }}>
           Organization Management
@@ -224,6 +222,33 @@ export default function OrganizationPage() {
         {TABS.map(t => <Tab key={t.label} icon={t.icon} iconPosition="start" label={t.label} />)}
       </Tabs>
 
+      {loading && tab !== ROLES_TAB && !(isSuperAdmin && tab === AUDIT_TAB) ? (
+        <Grid container spacing={2}>
+          <Grid size={{ xs: 12, md: 4 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <CardContent sx={{ p: 2 }}>
+                <Skeleton variant="text" width={140} height={24} sx={{ mb: 2 }} />
+                <FormFieldSkeleton height={38} />
+                <FormFieldSkeleton height={38} />
+                <FormFieldSkeleton height={38} />
+                <FormFieldSkeleton height={36} sx={{ mb: 0 }} />
+              </CardContent>
+            </Card>
+          </Grid>
+          <Grid size={{ xs: 12, md: 8 }}>
+            <Card sx={{ borderRadius: 2 }}>
+              <TableContainer>
+                <Table size="small">
+                  <TableBody>
+                    <TableRowsSkeleton columns={6} rows={6} />
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Card>
+          </Grid>
+        </Grid>
+      ) : (
+        <>
       {/* ── Organizations tab (SuperAdmin only) ── */}
       {isSuperAdmin && tab === ORG_TAB && (
         <Grid container spacing={2}>
@@ -478,8 +503,7 @@ export default function OrganizationPage() {
 
       {/* ── Audit Logs tab (SuperAdmin only) ── */}
       {isSuperAdmin && tab === AUDIT_TAB && (
-        <Card sx={{ borderRadius: 2, position: 'relative' }}>
-          {loadingAudit && <LoadingOverlay message="Loading audit logs..." />}
+        <Card sx={{ borderRadius: 2 }}>
           <CardContent sx={{ p: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', p: 2 }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.secondary' }}>
@@ -512,7 +536,9 @@ export default function OrganizationPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {auditLogs.length === 0 ? (
+                  {loadingAudit ? (
+                    <TableRowsSkeleton columns={6} rows={8} />
+                  ) : auditLogs.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
                         <Typography color="text.secondary" sx={{ fontSize: '0.75rem' }}>No audit logs recorded.</Typography>
@@ -594,6 +620,8 @@ export default function OrganizationPage() {
             </Box>
           </CardContent>
         </Card>
+      )}
+        </>
       )}
 
       {/* Delete User Confirmation Dialog */}

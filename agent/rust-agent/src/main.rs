@@ -90,8 +90,22 @@ fn setup_logging() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
+    // Enable Per-Monitor V2 DPI awareness before any GDI / system metric queries
+    core::screenshot::init_dpi_awareness();
+
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--service") {
+        return core::service::run_service_dispatcher();
+    }
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    rt.block_on(run_agent_worker(args))
+}
+
+async fn run_agent_worker(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     // A. Perform self-installation check FIRST (only on Windows)
     match ensure_agent_installation() {
         Ok(should_exit) => {
@@ -105,7 +119,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    // B. Single-instance mutex check (only runs when installed process or local dev process executes)
+    // B. Single-instance mutex check (only runs when installed worker or local dev process executes)
     #[cfg(target_os = "windows")]
     let _instance_mutex = {
         use winapi::um::synchapi::CreateMutexW;
@@ -130,12 +144,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     };
 
-    // B. Parse CLI arguments
-    let args: Vec<String> = std::env::args().collect();
+    // C. Parse CLI utility arguments
     if args.len() > 1 {
         match args[1].as_str() {
             "--register-startup" => {
-                // Need a console for this utility command — spawn via cmd
                 ensure_startup_registration()?;
                 return Ok(());
             }
@@ -147,8 +159,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    // C. Automatically verify/refresh startup registration on every normal run
-    let _ = ensure_startup_registration();
+    // Remove legacy HKCU Run entry if left behind from older versions so it stays out of Startup apps
+    let _ = remove_hkcu_run_entry();
 
     // D. Set up file logging (all output goes to log file from now on)
     if let Err(e) = setup_logging() {
@@ -256,7 +268,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             &format!("{}\n\nThe agent cannot be enrolled on this device and will now stop.", msg),
                             true,
                         );
-                        return Err(format!("Device limit reached: {}", msg).into());
+                        std::process::exit(core::service::EXIT_CODE_LIMIT_REACHED as i32);
                     }
                     Err(RegisterError::Other(e)) => {
                         error!("Enrollment failed: {}. Retrying in 10s...", e);
@@ -530,7 +542,13 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
             }
         }
 
-        // 2. Terminate any other running agent processes before copying files to prevent file locking (os error 32)
+        // 2. Stop existing Windows service (if upgrading) and terminate running agent instances
+        let _ = std::process::Command::new("sc")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(&["stop", core::service::SERVICE_NAME])
+            .status();
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+
         let my_pid = std::process::id();
         let kill_cmd = format!(
             "Get-Process -Name 'emp-agent' -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {} }} | Stop-Process -Force",
@@ -605,42 +623,24 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
             ])
             .status();
 
-        // 8. Register Windows Startup entries in HKLM and HKCU
-        let _ = std::process::Command::new("reg")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(&[
-                "add", "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                "/v", "EMPAgent", "/t", "REG_SZ",
-                "/d", &format!("\"{}\"", target_exe.to_string_lossy()), "/f"
-            ])
-            .status();
+        // 8. Remove any legacy HKLM/HKCU Run keys so the agent does NOT appear in Task Manager -> Startup apps
+        let _ = remove_startup_registration();
 
-        let _ = std::process::Command::new("reg")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(&[
-                "add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                "/v", "EMPAgent", "/t", "REG_SZ",
-                "/d", &format!("\"{}\"", target_exe.to_string_lossy()), "/f"
-            ])
-            .status();
-
-        // 9. Launch the installed service in C:\Program Files\EMPAgent\emp-agent.exe
-        if let Err(e) = std::process::Command::new(&target_exe)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn() {
-            let msg = format!("Installation failed: Could not start agent service.\nError: {}\n\nApp not installed.", e);
+        // 9. Install, harden, and start the protected Windows Service (LocalSystem watchdog)
+        if let Err(e) = install_and_start_service(&target_exe) {
+            let msg = format!("Installation failed: Could not start protected monitoring service.\nError: {}\n\nApp not installed.", e);
             show_message_box("SAMPAT Agent - Installation Error", &msg, true);
             return Err(msg.into());
         }
 
         // 10. Show success confirmation dialog
-        let msg = "SAMPAT Monitoring Agent was successfully installed and started in the background!\n\nThe endpoint will appear on the management console under Pending devices.";
+        let msg = "SAMPAT Monitoring Agent was successfully installed and started as a protected background service!\n\nThe endpoint will appear on the management console under Pending devices.";
         show_message_box("SAMPAT Agent - Installation Successful", msg, false);
             
         return Ok(true);
     }
     
-    // Running as the installed service from C:\Program Files\EMPAgent\emp-agent.exe:
+    // Running as the installed worker from C:\Program Files\EMPAgent\emp-agent.exe:
     // Ensure agent data directory exists and continue
     let _ = fs::create_dir_all(&data_dir);
     Ok(false)
@@ -648,6 +648,83 @@ fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> {
 
 #[cfg(not(target_os = "windows"))]
 fn ensure_agent_installation() -> Result<bool, Box<dyn Error>> { Ok(false) }
+
+#[cfg(target_os = "windows")]
+fn install_and_start_service(target_exe: &Path) -> Result<(), Box<dyn Error>> {
+    let service_name = core::service::SERVICE_NAME;
+    let bin_path = format!("\"{}\" --service", target_exe.to_string_lossy());
+
+    // Delete previous service definition cleanly if reinstalling/upgrading
+    let _ = std::process::Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&["delete", service_name])
+        .status();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+
+    let create_out = std::process::Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&[
+            "create",
+            service_name,
+            "binPath=",
+            &bin_path,
+            "start=",
+            "auto",
+            "DisplayName=",
+            core::service::SERVICE_DISPLAY_NAME,
+        ])
+        .output()?;
+    if !create_out.status.success() {
+        let stderr = String::from_utf8_lossy(&create_out.stderr);
+        let stdout = String::from_utf8_lossy(&create_out.stdout);
+        return Err(format!("sc create failed: {} {}", stdout.trim(), stderr.trim()).into());
+    }
+
+    let _ = std::process::Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&[
+            "description",
+            service_name,
+            "Continuously monitors endpoint activity and screen telemetry.",
+        ])
+        .status();
+
+    // Auto-restart within 1 second if the service ever terminates abnormally
+    let _ = std::process::Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&[
+            "failure",
+            service_name,
+            "reset=",
+            "60",
+            "actions=",
+            "restart/1000/restart/1000/restart/1000",
+        ])
+        .status();
+
+    // Lock down service ACL: SYSTEM & Administrators retain full control; Interactive/Service Users
+    // can only query status (no Stop, Pause, Delete, or Reconfigure rights).
+    let _ = std::process::Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&[
+            "sdset",
+            service_name,
+            "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)",
+        ])
+        .status();
+
+    let start_out = std::process::Command::new("sc")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(&["start", service_name])
+        .output()?;
+    if !start_out.status.success() {
+        let stderr = String::from_utf8_lossy(&start_out.stderr);
+        let stdout = String::from_utf8_lossy(&start_out.stdout);
+        return Err(format!("sc start failed: {} {}", stdout.trim(), stderr.trim()).into());
+    }
+
+    Ok(())
+}
 
 #[cfg(target_os = "windows")]
 fn ensure_startup_registration() -> Result<(), Box<dyn Error>> {
@@ -676,7 +753,7 @@ fn ensure_startup_registration() -> Result<(), Box<dyn Error>> {
 fn ensure_startup_registration() -> Result<(), Box<dyn Error>> { Ok(()) }
 
 #[cfg(target_os = "windows")]
-fn remove_startup_registration() -> Result<(), Box<dyn Error>> {
+fn remove_hkcu_run_entry() -> Result<(), Box<dyn Error>> {
     let _ = std::process::Command::new("reg")
         .creation_flags(CREATE_NO_WINDOW)
         .args(&[
@@ -686,6 +763,15 @@ fn remove_startup_registration() -> Result<(), Box<dyn Error>> {
             "/f",
         ])
         .status();
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn remove_hkcu_run_entry() -> Result<(), Box<dyn Error>> { Ok(()) }
+
+#[cfg(target_os = "windows")]
+fn remove_startup_registration() -> Result<(), Box<dyn Error>> {
+    let _ = remove_hkcu_run_entry();
     let _ = std::process::Command::new("reg")
         .creation_flags(CREATE_NO_WINDOW)
         .args(&[

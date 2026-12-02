@@ -5,7 +5,7 @@ import {
   LinearProgress, Tabs, Tab, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, IconButton, Tooltip,
   FormControl, InputLabel, Select, MenuItem, Dialog, DialogTitle,
-  DialogContent, DialogActions, TextField
+  DialogContent, DialogActions, TextField, Skeleton
 } from '@mui/material';
 import {
   Refresh, ArrowBack, CheckCircle, Block,
@@ -22,7 +22,7 @@ import {
   type TopApp, type TopSite, type DeviceAppLog, type DeviceBrowserLog,
   type AlertItem, type DateRange, type DeviceInputActivityResponse
 } from '../services/empApi';
-import LoadingOverlay from '../components/LoadingOverlay';
+import { StatCardSkeleton, ChartCardSkeleton, TableRowsSkeleton } from '../components/Skeletons';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
@@ -59,7 +59,7 @@ const PRODUCTIVITY_COLORS: Record<string, string> = {
   Productive: '#10B981',
   Neutral: '#F59E0B',
   Unproductive: '#EF4444',
-  Uncategorized: '#94A3B8'
+  Uncategorized: '#64748B'
 };
 
 const fmtBytes = (b?: number) =>
@@ -204,7 +204,7 @@ export default function DeviceDetailsPage() {
     return topApps.map(app => ({
       name: app.app_name.length > 15 ? `${app.app_name.slice(0, 15)}...` : app.app_name,
       duration: Math.round(app.total_seconds / 60), // in minutes
-      productivity: app.productivity || 'Neutral'
+      productivity: app.productivity || 'Uncategorized'
     }));
   }, [topApps]);
 
@@ -213,14 +213,65 @@ export default function DeviceDetailsPage() {
     return topSites.map(site => ({
       name: site.domain.length > 18 ? `${site.domain.slice(0, 18)}...` : site.domain,
       duration: Math.round(site.total_seconds / 60), // in minutes
-      productivity: site.productivity || 'Neutral'
+      productivity: site.productivity || 'Uncategorized'
     }));
   }, [topSites]);
 
   if (loading) {
     return (
-      <Box sx={{ p: 1, minHeight: '80vh', position: 'relative' }}>
-        <LoadingOverlay message="Fetching endpoint intelligence..." />
+      <Box sx={{ p: 0.5 }}>
+        {/* Header skeleton */}
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3.5, gap: 2, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Skeleton variant="circular" width={34} height={34} />
+            <Box>
+              <Skeleton variant="text" width={200} height={32} />
+              <Skeleton variant="text" width={260} height={16} />
+            </Box>
+          </Box>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Skeleton variant="rounded" width={110} height={34} />
+            <Skeleton variant="rounded" width={110} height={34} />
+          </Box>
+        </Box>
+
+        {/* Stat cards skeleton */}
+        <Grid container spacing={1.5} sx={{ mb: 2 }}>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Grid key={i} size={{ xs: 12, sm: 6, md: 3 }}>
+              <StatCardSkeleton />
+            </Grid>
+          ))}
+        </Grid>
+
+        {/* Power timeline skeleton */}
+        <Card sx={{ mb: 2 }}>
+          <CardContent sx={{ p: 2 }}>
+            <Skeleton variant="text" width={180} height={22} sx={{ mb: 1.5 }} />
+            <Skeleton variant="rounded" width="100%" height={72} />
+          </CardContent>
+        </Card>
+
+        {/* Charts row skeleton */}
+        <Grid container spacing={2} sx={{ mb: 2 }}>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <ChartCardSkeleton height={260} />
+          </Grid>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <ChartCardSkeleton height={260} />
+          </Grid>
+        </Grid>
+
+        {/* Activity table skeleton */}
+        <Card>
+          <TableContainer>
+            <Table size="small">
+              <TableBody>
+                <TableRowsSkeleton columns={5} rows={6} />
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Card>
       </Box>
     );
   }
@@ -539,7 +590,7 @@ export default function DeviceDetailsPage() {
                           {chartAppsData.map((entry, index) => (
                             <rect
                               key={`cell-${index}`}
-                              fill={PRODUCTIVITY_COLORS[entry.productivity] || PRODUCTIVITY_COLORS.Neutral}
+                              fill={PRODUCTIVITY_COLORS[entry.productivity] || PRODUCTIVITY_COLORS.Uncategorized}
                             />
                           ))}
                         </Bar>
@@ -635,7 +686,7 @@ export default function DeviceDetailsPage() {
                           {chartSitesData.map((entry, index) => (
                             <rect
                               key={`cell-${index}`}
-                              fill={PRODUCTIVITY_COLORS[entry.productivity] || PRODUCTIVITY_COLORS.Neutral}
+                              fill={PRODUCTIVITY_COLORS[entry.productivity] || PRODUCTIVITY_COLORS.Uncategorized}
                             />
                           ))}
                         </Bar>

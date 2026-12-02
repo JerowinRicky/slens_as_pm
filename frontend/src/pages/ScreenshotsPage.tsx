@@ -10,8 +10,8 @@ import {
   Computer, AccessTime, Person, Refresh,
   HideImage,
 } from '@mui/icons-material';
-import LoadingOverlay from '../components/LoadingOverlay';
 import { getDevices, type Device } from '../services/empApi';
+import { ListRowsSkeleton } from '../components/Skeletons';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
@@ -116,19 +116,19 @@ function ScreenshotCard({
       }}
     >
       {/* Thumbnail */}
-      <Box sx={{ position: 'relative', bgcolor: '#F8FAFC', height: 148, overflow: 'hidden' }}>
+      <Box sx={{ position: 'relative', bgcolor: '#0F172A', height: 148, overflow: 'hidden' }}>
         {!loaded && !errored && (
           <Skeleton
             variant="rectangular"
             width="100%"
             height={148}
-            sx={{ bgcolor: '#F1F5F9', transform: 'none' }}
+            sx={{ bgcolor: '#1E293B', transform: 'none' }}
           />
         )}
         {errored ? (
-          <Box sx={{ height: 148, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, color: 'text.disabled' }}>
+          <Box sx={{ height: 148, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, color: '#94A3B8' }}>
             <HideImage sx={{ fontSize: 30 }} />
-            <Typography variant="caption" color="text.disabled">No preview</Typography>
+            <Typography variant="caption" sx={{ color: '#94A3B8' }}>No preview</Typography>
           </Box>
         ) : (
           <img
@@ -137,7 +137,7 @@ function ScreenshotCard({
             style={{
               width: '100%',
               height: '148px',
-              objectFit: 'cover',
+              objectFit: 'contain',
               display: loaded ? 'block' : 'none',
               filter: item.blur_level > 0 ? `blur(${item.blur_level}px)` : undefined,
             }}
@@ -341,9 +341,7 @@ export default function ScreenshotsPage() {
   const displayedUser = selectedUser ?? '';
 
   return (
-    <Box sx={{ position: 'relative', minHeight: loadingInitial ? '80vh' : undefined, overflow: 'hidden' }}>
-      {loadingInitial && <LoadingOverlay message="Loading screenshots..." />}
-
+    <Box>
       {/* ── Page header ── */}
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
         <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
@@ -352,7 +350,7 @@ export default function ScreenshotsPage() {
         <Button
           startIcon={refreshing ? <CircularProgress size={14} color="inherit" /> : <Refresh />}
           onClick={() => fetchAll(true)}
-          disabled={refreshing}
+          disabled={refreshing || loadingInitial}
           variant="outlined"
           size="small"
           sx={{ py: 0.25, fontSize: '0.7rem' }}
@@ -363,27 +361,61 @@ export default function ScreenshotsPage() {
 
       {/* ── Stats row ── */}
       <Box sx={{ display: 'flex', gap: 2, mb: 2.5 }}>
-        {[
-          { label: 'Total Captures', value: total },
-          { label: 'Monitored Users', value: users.length },
-          { label: 'Devices', value: new Set(allItems.map((s) => s.device_id)).size },
-        ].map(({ label, value }) => (
-          <Card
-            key={label}
-            sx={{
-              px: 2, py: 1.25, minWidth: 130,
-              border: '1px solid #E2E8F0',
-              bgcolor: '#ffffff',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>{label}</Typography>
-            <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', lineHeight: 1 }}>{value}</Typography>
-          </Card>
-        ))}
+        {loadingInitial ? (
+          Array.from({ length: 3 }).map((_, idx) => (
+            <Card
+              key={idx}
+              sx={{ px: 2, py: 1.25, minWidth: 130, border: '1px solid #E2E8F0', bgcolor: '#ffffff' }}
+            >
+              <Skeleton variant="text" width={80} height={14} sx={{ mb: 0.5 }} />
+              <Skeleton variant="text" width={48} height={24} />
+            </Card>
+          ))
+        ) : (
+          [
+            { label: 'Total Captures', value: total },
+            { label: 'Monitored Users', value: users.length },
+            { label: 'Devices', value: new Set(allItems.map((s) => s.device_id)).size },
+          ].map(({ label, value }) => (
+            <Card
+              key={label}
+              sx={{
+                px: 2, py: 1.25, minWidth: 130,
+                border: '1px solid #E2E8F0',
+                bgcolor: '#ffffff',
+              }}
+            >
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>{label}</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 700, color: '#0F172A', lineHeight: 1 }}>{value}</Typography>
+            </Card>
+          ))
+        )}
       </Box>
 
       {/* ── Main split layout ── */}
-      {!loadingInitial && (
+      {loadingInitial ? (
+        <Box sx={{ display: 'flex', gap: 2, height: 'calc(100vh - 210px)', minHeight: 380 }}>
+          <Card sx={{ width: 210, flexShrink: 0, p: 1.5, border: '1px solid #E2E8F0' }}>
+            <Skeleton variant="text" width={85} height={18} sx={{ mb: 1.5 }} />
+            <ListRowsSkeleton count={6} />
+          </Card>
+          <Box sx={{ flex: 1, overflow: 'hidden' }}>
+            <Grid container spacing={1.5}>
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <Grid key={idx} size={{ xs: 12, sm: 6, md: 3 }}>
+                  <Card sx={{ borderRadius: 3, overflow: 'hidden', border: '1px solid #E2E8F0' }}>
+                    <Skeleton variant="rectangular" width="100%" height={148} />
+                    <Box sx={{ px: 1.25, py: 0.875 }}>
+                      <Skeleton variant="text" width="70%" height={16} />
+                      <Skeleton variant="text" width="50%" height={12} />
+                    </Box>
+                  </Card>
+                </Grid>
+              ))}
+            </Grid>
+          </Box>
+        </Box>
+      ) : (
         <Box
           sx={{
             display: 'flex',

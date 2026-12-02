@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.db.session import get_db
 from app.services.device_service import DeviceService
+from app.services.tracking_service import evaluate_app_status, evaluate_site_status
 from app.schemas.device import (
     DeviceRegister, DeviceApprove, DeviceResponse, DeviceUpdateUserName,
     DeviceInventoryPayload, DevicePolicyAssign, DeviceAssignTeam
@@ -300,17 +301,20 @@ async def get_device_top_apps(
             ApplicationLog.productivity_status,
         )
     )
+    policy = await device_service.get_device_policy(device_id)
+
     merged: dict[str, dict] = {}
     for r in rows:
         raw_name = (r.app_name or "Unknown Application").strip() or "Unknown Application"
         key = raw_name.lower()
         dur = int(r.total_seconds or 0)
+        prod_status = evaluate_app_status(policy, raw_name)
         entry = merged.get(key)
         if entry is None:
             merged[key] = {
                 "app_name": raw_name,
                 "category": r.category or "General",
-                "productivity": r.productivity_status,
+                "productivity": prod_status,
                 "total_seconds": dur,
                 "_max_dur": dur,
             }
@@ -319,7 +323,7 @@ async def get_device_top_apps(
             if dur > entry["_max_dur"]:
                 entry["_max_dur"] = dur
                 entry["app_name"] = raw_name
-                entry["productivity"] = r.productivity_status
+                entry["productivity"] = prod_status
                 if r.category and r.category != "General":
                     entry["category"] = r.category
             elif entry["category"] == "General" and r.category and r.category != "General":
@@ -375,16 +379,19 @@ async def get_device_top_sites(
         )
         .group_by(BrowserLog.domain, BrowserLog.productivity_status)
     )
+    policy = await device_service.get_device_policy(device_id)
+
     merged: dict[str, dict] = {}
     for r in rows:
         raw_domain = (r.domain or "unknown").strip() or "unknown"
         key = raw_domain.lower()
         dur = int(r.total_seconds or 0)
+        prod_status = evaluate_site_status(policy, raw_domain)
         entry = merged.get(key)
         if entry is None:
             merged[key] = {
                 "domain": raw_domain,
-                "productivity": r.productivity_status,
+                "productivity": prod_status,
                 "total_seconds": dur,
                 "_max_dur": dur,
             }
@@ -393,7 +400,7 @@ async def get_device_top_sites(
             if dur > entry["_max_dur"]:
                 entry["_max_dur"] = dur
                 entry["domain"] = raw_domain
-                entry["productivity"] = r.productivity_status
+                entry["productivity"] = prod_status
 
     sorted_sites = sorted(merged.values(), key=lambda x: x["total_seconds"], reverse=True)[:limit]
     return [
@@ -418,6 +425,8 @@ async def get_device_recent_apps(
     if not device or device.organization_id != current_user.organization_id:
         raise HTTPException(status_code=404, detail="Device not found")
 
+    policy = await device_service.get_device_policy(device_id)
+
     rows = await db.execute(
         select(ApplicationLog)
         .where(ApplicationLog.device_id == device_id)
@@ -434,7 +443,7 @@ async def get_device_recent_apps(
             "start_time": r.start_time.isoformat(),
             "end_time": r.end_time.isoformat(),
             "duration_seconds": r.duration_seconds,
-            "productivity_status": r.productivity_status,
+            "productivity_status": evaluate_app_status(policy, r.app_name),
             "category": r.category
         }
         for r in rows.scalars().all()
@@ -453,6 +462,8 @@ async def get_device_recent_sites(
     if not device or device.organization_id != current_user.organization_id:
         raise HTTPException(status_code=404, detail="Device not found")
 
+    policy = await device_service.get_device_policy(device_id)
+
     rows = await db.execute(
         select(BrowserLog)
         .where(BrowserLog.device_id == device_id)
@@ -470,7 +481,7 @@ async def get_device_recent_sites(
             "start_time": r.start_time.isoformat(),
             "end_time": r.end_time.isoformat(),
             "duration_seconds": r.duration_seconds,
-            "productivity_status": r.productivity_status,
+            "productivity_status": evaluate_site_status(policy, r.domain, r.url),
             "category": r.category
         }
         for r in rows.scalars().all()

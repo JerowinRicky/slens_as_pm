@@ -279,6 +279,7 @@ export interface ProductivityOverview {
   productive: number;
   neutral: number;
   unproductive: number;
+  uncategorized?: number;
   period_hours?: number;
 }
 
@@ -288,6 +289,7 @@ export interface ProductivityAnalyticsSummary {
   productive_seconds: number;
   neutral_seconds: number;
   unproductive_seconds: number;
+  uncategorized_seconds?: number;
   idle_seconds: number;
   productivity_score: number;
   idle_ratio: number;
@@ -300,6 +302,7 @@ export interface HourlyTimelineItem {
   productive_minutes: number;
   neutral_minutes: number;
   unproductive_minutes: number;
+  uncategorized_minutes?: number;
   idle_minutes: number;
 }
 
@@ -320,6 +323,7 @@ export interface DeviceProductivityItem {
   productive_seconds: number;
   neutral_seconds: number;
   unproductive_seconds: number;
+  uncategorized_seconds?: number;
   idle_seconds: number;
   productivity_score: number;
   is_online: boolean;
@@ -333,6 +337,7 @@ export interface TeamProductivityItem {
   productive_seconds: number;
   neutral_seconds: number;
   unproductive_seconds: number;
+  uncategorized_seconds?: number;
   idle_seconds: number;
   productivity_score: number;
 }
@@ -641,6 +646,8 @@ export const getProductivityAnalytics = (params?: {
   timeframe?: string;
   start_date?: string;
   end_date?: string;
+  start_time?: string;
+  end_time?: string;
   team_id?: string;
   device_id?: string;
   productivity_filter?: string;

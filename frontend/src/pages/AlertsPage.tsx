@@ -11,7 +11,6 @@ import {
   getErrorMessage, type AlertItem
 } from '../services/empApi';
 import { TableRowsSkeleton } from '../components/Skeletons';
-import LoadingOverlay from '../components/LoadingOverlay';
 
 const SEVERITY_STYLE: Record<string, { color: string; bg: string }> = {
   Critical: { color: '#EF4444', bg: 'rgba(239,68,68,0.08)' },
@@ -101,8 +100,7 @@ export default function AlertsPage() {
   };
 
   return (
-    <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
-      {loading && <LoadingOverlay message="Loading security & activity alerts..." />}
+    <Box sx={{ p: 0.5 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
         <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
           Security & Activity Alerts

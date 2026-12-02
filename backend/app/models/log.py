@@ -34,7 +34,7 @@ class ApplicationLog(Base):
     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
-    productivity_status: Mapped[str] = mapped_column(String(50), default="Neutral", nullable=False) # 'Productive', 'Neutral', 'Unproductive'
+    productivity_status: Mapped[str] = mapped_column(String(50), default="Uncategorized", nullable=False) # 'Productive', 'Neutral', 'Unproductive', 'Uncategorized'
     category: Mapped[str] = mapped_column(String(100), default="Uncategorized", nullable=False)
 
     # Relationships
@@ -54,7 +54,7 @@ class BrowserLog(Base):
     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
-    productivity_status: Mapped[str] = mapped_column(String(50), default="Neutral", nullable=False) # 'Productive', 'Neutral', 'Unproductive'
+    productivity_status: Mapped[str] = mapped_column(String(50), default="Uncategorized", nullable=False) # 'Productive', 'Neutral', 'Unproductive', 'Uncategorized'
     category: Mapped[str] = mapped_column(String(100), default="Uncategorized", nullable=False)
 
     # Relationships

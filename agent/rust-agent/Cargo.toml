@@ -61,5 +61,10 @@ winapi = { version = "0.3.9", features = [
     "winnt",
     "synchapi",
     "errhandlingapi",
-    "winerror"
+    "winerror",
+    "winsvc",
+    "wtsapi32",
+    "userenv",
+    "aclapi",
+    "accctrl"
 ] }

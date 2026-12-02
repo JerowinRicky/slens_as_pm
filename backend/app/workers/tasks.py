@@ -57,58 +57,42 @@ APP_CATEGORIES = {
 
 
 def classify_app(app_name: str) -> tuple[str, str]:
-    """Returns (productivity_status, category)"""
+    """Returns (productivity_status, category). Keeps Policy as source of truth for productivity."""
     lower = app_name.lower().strip()
     category = APP_CATEGORIES.get(lower, "Uncategorized")
-    if lower in PRODUCTIVE_APPS:
-        return "Productive", category
-    if lower in UNPRODUCTIVE_APPS:
-        return "Unproductive", category
-    return "Neutral", category
+    return "Uncategorized", category
 
 
 def classify_domain(domain: str) -> str:
-    """Returns productivity_status for a URL domain"""
-    lower = domain.lower().strip().lstrip("www.")
-    if lower in PRODUCTIVE_DOMAINS:
-        return "Productive"
-    if lower in UNPRODUCTIVE_DOMAINS:
-        return "Unproductive"
-    return "Neutral"
+    """Returns productivity_status for a URL domain. Keeps Policy as source of truth."""
+    return "Uncategorized"
 
 
 # ---------------------------------------------------------------------------
-# Task: Classify unscored application & browser logs
+# Task: Enrich uncategorized application logs without overriding Policy rules
 # ---------------------------------------------------------------------------
 @celery_app.task(name="app.workers.tasks.daily_productivity_rollup", bind=True)
 def daily_productivity_rollup(self):
     db: Session = SessionLocal()
     try:
-        # Classify ApplicationLogs that are still 'Neutral' (unclassified)
-        unclassified_apps = db.execute(
-            select(ApplicationLog).where(ApplicationLog.productivity_status == "Neutral")
+        # Only enrich missing app category metadata; keep Policy rules as authority for productivity_status
+        uncategorized_apps = db.execute(
+            select(ApplicationLog)
+            .where(ApplicationLog.category == "Uncategorized")
             .limit(5000)
         ).scalars().all()
 
-        for log in unclassified_apps:
-            status, category = classify_app(log.app_name)
-            log.productivity_status = status
-            log.category = category
-
-        # Classify BrowserLogs
-        unclassified_browser = db.execute(
-            select(BrowserLog).where(BrowserLog.productivity_status == "Neutral")
-            .limit(5000)
-        ).scalars().all()
-
-        for log in unclassified_browser:
-            status = classify_domain(log.domain)
-            log.productivity_status = status
+        updated_apps = 0
+        for log in uncategorized_apps:
+            _, category = classify_app(log.app_name)
+            if category != "Uncategorized":
+                log.category = category
+                updated_apps += 1
 
         db.commit()
         return {
-            "apps_classified": len(unclassified_apps),
-            "browser_classified": len(unclassified_browser),
+            "apps_classified": updated_apps,
+            "browser_classified": 0,
         }
     except Exception as exc:
         db.rollback()

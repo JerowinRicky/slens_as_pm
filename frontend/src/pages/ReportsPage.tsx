@@ -7,8 +7,7 @@ import {
 } from '@mui/material';
 import { Assessment, Download, PlayArrow, Refresh } from '@mui/icons-material';
 import { getReports, requestReport, getErrorMessage, type ReportExport } from '../services/empApi';
-import { TableRowsSkeleton } from '../components/Skeletons';
-import LoadingOverlay from '../components/LoadingOverlay';
+import { TableRowsSkeleton, FormFieldSkeleton } from '../components/Skeletons';
 
 const REPORT_TYPES = [
   { value: 'ApplicationUsage', label: 'Application Usage Report' },
@@ -109,8 +108,7 @@ export default function ReportsPage() {
   const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
   return (
-    <Box sx={{ p: 0.5, position: 'relative', minHeight: loading ? '80vh' : undefined }}>
-      {loading && <LoadingOverlay message="Fetching analytics & report history..." />}
+    <Box sx={{ p: 0.5 }}>
       <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, letterSpacing: '-0.01em', color: '#0F172A' }}>
         Export Reports & Analytics
       </Typography>
@@ -130,52 +128,64 @@ export default function ReportsPage() {
                 <Typography variant="subtitle1" sx={{ fontWeight: 600, color: '#0F172A' }}>Request Export</Typography>
               </Box>
 
-              <FormControl fullWidth sx={{ mb: 2 }} size="small">
-                <InputLabel>Report Type</InputLabel>
-                <Select value={exportType} label="Report Type" onChange={(e) => setExportType(e.target.value)}>
-                  {REPORT_TYPES.map((t) => <MenuItem key={t.value} value={t.value} sx={{ fontSize: '0.75rem' }}>{t.label}</MenuItem>)}
-                </Select>
-              </FormControl>
+              {loading ? (
+                <>
+                  <FormFieldSkeleton />
+                  <FormFieldSkeleton />
+                  <FormFieldSkeleton />
+                  <FormFieldSkeleton />
+                  <FormFieldSkeleton height={34} sx={{ mb: 0 }} />
+                </>
+              ) : (
+                <>
+                  <FormControl fullWidth sx={{ mb: 2 }} size="small">
+                    <InputLabel>Report Type</InputLabel>
+                    <Select value={exportType} label="Report Type" onChange={(e) => setExportType(e.target.value)}>
+                      {REPORT_TYPES.map((t) => <MenuItem key={t.value} value={t.value} sx={{ fontSize: '0.75rem' }}>{t.label}</MenuItem>)}
+                    </Select>
+                  </FormControl>
 
-              <FormControl fullWidth sx={{ mb: 2 }} size="small">
-                <InputLabel>Export Format</InputLabel>
-                <Select value={format} label="Export Format" onChange={(e) => setFormat(e.target.value)}>
-                  {FORMATS.map((f) => <MenuItem key={f.value} value={f.value} sx={{ fontSize: '0.75rem' }}>{f.label}</MenuItem>)}
-                </Select>
-              </FormControl>
+                  <FormControl fullWidth sx={{ mb: 2 }} size="small">
+                    <InputLabel>Export Format</InputLabel>
+                    <Select value={format} label="Export Format" onChange={(e) => setFormat(e.target.value)}>
+                      {FORMATS.map((f) => <MenuItem key={f.value} value={f.value} sx={{ fontSize: '0.75rem' }}>{f.label}</MenuItem>)}
+                    </Select>
+                  </FormControl>
 
-              <TextField
-                label="Start Date"
-                type="date"
-                fullWidth
-                size="small"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ mb: 2 }}
-              />
-              <TextField
-                label="End Date"
-                type="date"
-                fullWidth
-                size="small"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ mb: 2 }}
-              />
+                  <TextField
+                    label="Start Date"
+                    type="date"
+                    fullWidth
+                    size="small"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    sx={{ mb: 2 }}
+                  />
+                  <TextField
+                    label="End Date"
+                    type="date"
+                    fullWidth
+                    size="small"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    sx={{ mb: 2 }}
+                  />
 
-              <Button
-                variant="contained"
-                fullWidth
-                size="small"
-                startIcon={generating ? <CircularProgress size={14} color="inherit" /> : <PlayArrow />}
-                onClick={handleGenerate}
-                disabled={generating}
-                sx={{ height: 34, borderRadius: 1, fontWeight: 700 }}
-              >
-                {generating ? 'Requesting...' : 'Run Async Report'}
-              </Button>
+                  <Button
+                    variant="contained"
+                    fullWidth
+                    size="small"
+                    startIcon={generating ? <CircularProgress size={14} color="inherit" /> : <PlayArrow />}
+                    onClick={handleGenerate}
+                    disabled={generating}
+                    sx={{ height: 34, borderRadius: 1, fontWeight: 700 }}
+                  >
+                    {generating ? 'Requesting...' : 'Run Async Report'}
+                  </Button>
+                </>
+              )}
             </CardContent>
           </Card>
         </Grid>

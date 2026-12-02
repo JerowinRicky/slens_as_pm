@@ -28,6 +28,7 @@ mod windows {
     const AGENT_DIR: &str = r"C:\Program Files\EMPAgent";
     const AGENT_DATA_DIR: &str = r"C:\ProgramData\EMPAgent";
     const AGENT_EXE: &str = "emp-agent.exe";
+    const SERVICE_NAME: &str = "EMPAgentService";
 
     /// Encode a &str to a null-terminated UTF-16 Vec for WinAPI calls.
     fn to_wstring(s: &str) -> Vec<u16> {
@@ -114,7 +115,20 @@ mod windows {
             return;
         }
 
-        // ── 1. Kill any running agent process instances ─────────────────────
+        // ── 1. Stop and remove the Windows Watchdog Service first ──────────
+        let _ = Command::new("sc")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(&["stop", SERVICE_NAME])
+            .status();
+
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+
+        let _ = Command::new("sc")
+            .creation_flags(CREATE_NO_WINDOW)
+            .args(&["delete", SERVICE_NAME])
+            .status();
+
+        // ── 2. Kill any lingering agent worker instances ───────────────────
         let _ = Command::new("taskkill")
             .creation_flags(CREATE_NO_WINDOW)
             .args(&["/F", "/IM", AGENT_EXE])
@@ -133,7 +147,7 @@ mod windows {
         // Give it a moment to die and release all file locks
         std::thread::sleep(std::time::Duration::from_millis(1500));
 
-        // ── 2. Remove startup registry keys ─────────────────────────────────
+        // ── 3. Remove any legacy startup registry keys ─────────────────────
         let _ = Command::new("reg")
             .creation_flags(CREATE_NO_WINDOW)
             .args(&[

@@ -6,3 +6,4 @@ pub mod browser_bridge;
 pub mod event_loop;
 pub mod live_stream;
 pub mod input_monitor;
+pub mod service;
