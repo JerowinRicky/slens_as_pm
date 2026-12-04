@@ -174,11 +174,18 @@ class DeviceRepository(BaseRepository[Device]):
         cpu_usage: Optional[float] = None,
         ram_usage: Optional[float] = None,
         disk_usage: Optional[float] = None,
-        public_ip: Optional[str] = None
+        public_ip: Optional[str] = None,
+        stop_reason: Optional[str] = None,
     ) -> DeviceStatus:
         status = await self.get_or_create_status(device_id)
         status.is_online = is_online
         status.last_seen_at = datetime.now(timezone.utc)
+        if stop_reason:
+            status.last_stop_reason = stop_reason
+            status.last_stop_at = datetime.now(timezone.utc)
+        elif is_online:
+            status.last_stop_reason = None
+            status.last_stop_at = None
         if current_user is not None:
             status.current_user = current_user
         if cpu_usage is not None:

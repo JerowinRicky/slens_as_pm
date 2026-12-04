@@ -949,18 +949,30 @@ export default function DevicesPage() {
                       <TableCell>
                         {(() => {
                           const online = isDeviceOnline(d.status_state);
+                          const stopReason = !online ? d.status_state?.last_stop_reason : null;
                           return (
-                            <Box sx={{
-                              width: 10, height: 10, borderRadius: '50%',
-                              bgcolor: online ? '#10B981' : '#929cb0',
-                              ...(online && {
-                                boxShadow: '0 0 0 0 rgba(16,185,129,0.6)',
-                                animation: 'ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite',
-                                '@keyframes ping': {
-                                  '75%, 100%': { transform: 'scale(2)', opacity: 0 },
-                                },
-                              }),
-                            }} />
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                              <Box sx={{
+                                width: 10, height: 10, borderRadius: '50%',
+                                bgcolor: online ? '#10B981' : (stopReason ? '#EF4444' : '#929cb0'),
+                                ...(online && {
+                                  boxShadow: '0 0 0 0 rgba(16,185,129,0.6)',
+                                  animation: 'ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite',
+                                  '@keyframes ping': {
+                                    '75%, 100%': { transform: 'scale(2)', opacity: 0 },
+                                  },
+                                }),
+                              }} />
+                              {stopReason && (
+                                <Chip
+                                  label={stopReason}
+                                  size="small"
+                                  color="error"
+                                  variant="outlined"
+                                  sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
+                                />
+                              )}
+                            </Box>
                           );
                         })()}
                       </TableCell>

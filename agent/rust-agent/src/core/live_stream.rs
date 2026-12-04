@@ -164,6 +164,58 @@ pub async fn start_live_stream_worker(
                                             });
                                         }
                                     }
+                                    "UPDATE_AGENT" => {
+                                        if let Some(download_url) = v.get("download_url").and_then(|u| u.as_str()) {
+                                            info!("Received UPDATE_AGENT command. Downloading from: {}", download_url);
+                                            let client_upd = api_client.clone();
+                                            let url_owned = download_url.to_string();
+                                            tokio::spawn(async move {
+                                                match client_upd.download_binary(&url_owned).await {
+                                                    Ok(bytes) if bytes.len() > 100_000 && bytes.starts_with(b"MZ") => {
+                                                        let tmp_path = std::env::temp_dir().join("emp-agent-update.exe");
+                                                        if let Err(e) = std::fs::write(&tmp_path, &bytes) {
+                                                            error!("Failed to write update binary: {}", e);
+                                                            return;
+                                                        }
+                                                        let current_exe = match std::env::current_exe() {
+                                                            Ok(p) => p,
+                                                            Err(e) => {
+                                                                error!("Failed to resolve current_exe: {}", e);
+                                                                return;
+                                                            }
+                                                        };
+                                                        #[cfg(target_os = "windows")]
+                                                        {
+                                                            use std::os::windows::process::CommandExt;
+                                                            const CREATE_NO_WINDOW: u32 = 0x08000000;
+                                                            let cmd_str = format!(
+                                                                "ping 127.0.0.1 -n 3 > nul & move /Y \"{}\" \"{}\" & start \"\" \"{}\"",
+                                                                tmp_path.display(),
+                                                                current_exe.display(),
+                                                                current_exe.display()
+                                                            );
+                                                            if let Err(e) = std::process::Command::new("cmd")
+                                                                .args(["/C", &cmd_str])
+                                                                .creation_flags(CREATE_NO_WINDOW)
+                                                                .spawn()
+                                                            {
+                                                                error!("Failed to spawn updater helper: {}", e);
+                                                                return;
+                                                            }
+                                                            info!("Updater spawned. Exiting current agent for replacement...");
+                                                            std::process::exit(0);
+                                                        }
+                                                    }
+                                                    Ok(bytes) => {
+                                                        error!("Downloaded update binary invalid (size={})", bytes.len());
+                                                    }
+                                                    Err(e) => {
+                                                        error!("Failed to download agent update: {}", e);
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
                                     "SET_FPS" | "CONFIG" => {
                                         if let Some(fps) = v.get("fps").and_then(|f| f.as_u64()) {
                                             info!("Updated live stream target FPS to: {}", fps);

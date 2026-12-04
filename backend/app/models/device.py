@@ -133,6 +133,8 @@ class DeviceStatus(Base):
     ram_usage_percent: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     disk_usage_percent: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     public_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    last_stop_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    last_stop_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Relationships
     device: Mapped["Device"] = relationship(back_populates="status_state")

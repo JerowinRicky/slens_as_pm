@@ -414,9 +414,28 @@ export default function DeviceDetailsPage() {
               <Grid container spacing={2}>
                 <Grid size={{ xs: 6 }}>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>Online Status</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, color: online ? 'success.main' : 'text.secondary' }}>
-                    {online ? 'Online' : 'Offline'}
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, color: online ? 'success.main' : 'text.secondary' }}>
+                      {online ? 'Online' : 'Offline'}
+                    </Typography>
+                    {!online && device.status_state?.last_stop_reason && (
+                      <Tooltip
+                        title={
+                          device.status_state.last_stop_at
+                            ? `Stopped at ${new Date(device.status_state.last_stop_at).toLocaleString()}`
+                            : 'Agent reported stop reason'
+                        }
+                      >
+                        <Chip
+                          label={`Stopped: ${device.status_state.last_stop_reason}`}
+                          size="small"
+                          color="error"
+                          variant="outlined"
+                          sx={{ height: 18, fontSize: '0.65rem', fontWeight: 700 }}
+                        />
+                      </Tooltip>
+                    )}
+                  </Box>
                 </Grid>
                 {[
                   { label: 'Public IP', value: device.status_state?.public_ip || '—' },

@@ -31,6 +31,24 @@ class LiveStreamManager:
         if has_viewers:
             await self._notify_agent(device_id, {"command": "START_STREAM", "fps": 30, "quality": 55})
 
+    async def broadcast_agent_command(self, device_ids: list[str], payload: dict) -> int:
+        """Send a JSON command to all specified devices currently connected on the live WebSocket."""
+        msg = json.dumps(payload)
+        async with self._lock:
+            targets = [
+                (did, self._agents[did])
+                for did in device_ids
+                if did in self._agents
+            ]
+        sent = 0
+        for did, ws in targets:
+            try:
+                await ws.send_text(msg)
+                sent += 1
+            except Exception as e:
+                logger.warning(f"Failed to send command to agent {did}: {e}")
+        return sent
+
     async def unregister_agent(self, device_id: str, websocket: WebSocket):
         async with self._lock:
             if self._agents.get(device_id) == websocket:

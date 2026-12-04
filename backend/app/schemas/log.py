@@ -9,6 +9,8 @@ class HeartbeatPayload(BaseModel):
     disk_usage: Optional[float] = None
     active_user: Optional[str] = None
     network_ip: Optional[str] = None
+    stop_reason: Optional[str] = None
+    stop_details: Optional[str] = None
 
 class AppLogPayload(BaseModel):
     user_identity: str

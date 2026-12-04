@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.db.session import get_db
-from app.api.dependencies import get_current_active_user, RoleChecker, AdminOrAboveChecker, SuperAdminChecker
+from app.api.dependencies import get_current_active_user, get_current_device, RoleChecker, AdminOrAboveChecker, SuperAdminChecker
 from app.models.user import User, Organization
 from app.models.device import AgentConfig, AgentBuild, Device, Policy
 from app.auth.jwt import create_enrollment_token
@@ -1087,4 +1087,81 @@ async def send_agent_mail(
         ),
         "sent_to": sent_to,
         "failed": [],
+    }
+
+
+@router.get("/download-binary")
+async def download_agent_binary_for_update(
+    current_device: Device = Depends(get_current_device),
+):
+    """Authenticated endpoint for enrolled agents to download the latest emp-agent.exe."""
+    bin_path = find_agent_binary("emp-agent.exe", "release")
+    if not bin_path:
+        raise HTTPException(status_code=404, detail="Agent binary not found on server")
+    return FileResponse(
+        path=bin_path,
+        filename="emp-agent.exe",
+        media_type="application/octet-stream",
+    )
+
+
+@router.post("/push-update")
+async def push_agent_update(
+    request: Request,
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Push UPDATE_AGENT command over live WebSocket to all connected online devices in the org."""
+    import hashlib
+    from app.websocket.live_manager import live_manager
+
+    bin_path = find_agent_binary("emp-agent.exe", "release")
+    if not bin_path:
+        raise HTTPException(status_code=404, detail="No built emp-agent.exe found. Build the agent first.")
+
+    h = hashlib.sha256()
+    with open(bin_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    sha256_hex = h.hexdigest()
+
+    cfg_res = await db.execute(
+        select(AgentConfig).where(AgentConfig.organization_id == current_user.organization_id)
+    )
+    cfg = cfg_res.scalar_one_or_none()
+    base_url = (cfg.backend_url if cfg and cfg.backend_url else str(request.base_url)).rstrip("/")
+    download_url = f"{base_url}/api/v1/agent-build/download-binary"
+
+    dev_res = await db.execute(
+        select(Device.id).where(
+            Device.organization_id == current_user.organization_id,
+            Device.status == "Approved",
+        )
+    )
+    device_ids = [str(r[0]) for r in dev_res.all()]
+
+    notified = await live_manager.broadcast_agent_command(
+        device_ids,
+        {
+            "command": "UPDATE_AGENT",
+            "download_url": download_url,
+            "sha256": sha256_hex,
+        },
+    )
+
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="AGENT_UPDATE_PUSHED",
+        entity_affected="AgentBuild",
+        details={"notified_count": notified, "sha256": sha256_hex},
+        ip_address=ip_addr,
+    )
+
+    return {
+        "status": "success",
+        "notified_count": notified,
+        "sha256": sha256_hex,
+        "message": f"Update command sent to {notified} online device(s).",
     }

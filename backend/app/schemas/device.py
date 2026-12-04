@@ -61,6 +61,8 @@ class DeviceStatusResponse(BaseModel):
     ram_usage_percent: Optional[float] = None
     disk_usage_percent: Optional[float] = None
     public_ip: Optional[str] = None
+    last_stop_reason: Optional[str] = None
+    last_stop_at: Optional[datetime] = None
 
     @model_validator(mode="after")
     def compute_effective_online_status(self) -> "DeviceStatusResponse":

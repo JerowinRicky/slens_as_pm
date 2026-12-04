@@ -447,6 +447,28 @@ async fn run_agent_worker(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                 ((total_disk - avail_disk) as f32 / total_disk as f32) * 100.0
             } else { 0.0 };
 
+            const MIN_FREE_DISK_BYTES: u64 = 100 * 1024 * 1024; // 100 MB
+            if total_disk > 0 && avail_disk < MIN_FREE_DISK_BYTES {
+                let free_mb = avail_disk / (1024 * 1024);
+                let details = format!(
+                    "Client storage full: {} MB free ({:.1}% used). Agent service stopped.",
+                    free_mb, disk_pct
+                );
+                error!("{}", details);
+                let _ = api_client_hb
+                    .send_heartbeat_with_stop(
+                        cpu,
+                        ram,
+                        disk_pct,
+                        &inventory_hb.active_user,
+                        &inventory_hb.local_ip,
+                        Some("DISK_FULL"),
+                        Some(&details),
+                    )
+                    .await;
+                std::process::exit(1);
+            }
+
             if let Err(e) = api_client_hb
                 .send_heartbeat(cpu, ram, disk_pct, &inventory_hb.active_user, &inventory_hb.local_ip)
                 .await

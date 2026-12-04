@@ -249,16 +249,35 @@ impl ApiClient {
         user: &str,
         ip: &str
     ) -> Result<(), Box<dyn Error>> {
+        self.send_heartbeat_with_stop(cpu, ram, disk, user, ip, None, None).await
+    }
+
+    pub async fn send_heartbeat_with_stop(
+        &self,
+        cpu: f32,
+        ram: f32,
+        disk: f32,
+        user: &str,
+        ip: &str,
+        stop_reason: Option<&str>,
+        stop_details: Option<&str>
+    ) -> Result<(), Box<dyn Error>> {
         let url = format!("{}/api/v1/tracking/heartbeat", self.backend_url);
         let header_val = self.get_auth_headers().await.ok_or("Not authenticated")?;
 
-        let payload = serde_json::json!({
+        let mut payload = serde_json::json!({
             "cpu_usage": cpu,
             "ram_usage": ram,
             "disk_usage": disk,
             "active_user": user,
             "network_ip": ip
         });
+        if let Some(reason) = stop_reason {
+            payload["stop_reason"] = serde_json::json!(reason);
+        }
+        if let Some(details) = stop_details {
+            payload["stop_details"] = serde_json::json!(details);
+        }
 
         let resp = self.client.post(&url)
             .header("Authorization", &header_val)
@@ -335,6 +354,21 @@ impl ApiClient {
             Ok(())
         } else {
             Err(format!("Screenshot upload failed: {}", resp.status()).into())
+        }
+    }
+
+    pub async fn download_binary(&self, url: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+        let header_val = self.get_auth_headers().await.ok_or("Not authenticated")?;
+        let resp = self.client.get(url)
+            .header("Authorization", &header_val)
+            .send()
+            .await?;
+
+        if resp.status().is_success() {
+            let bytes = resp.bytes().await?;
+            Ok(bytes.to_vec())
+        } else {
+            Err(format!("Binary download failed: {}", resp.status()).into())
         }
     }
 }

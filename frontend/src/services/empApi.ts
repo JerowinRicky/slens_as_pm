@@ -168,6 +168,8 @@ export interface DeviceStatusState {
   cpu_usage_percent?: number;
   ram_usage_percent?: number;
   last_seen_at?: string;
+  last_stop_reason?: string | null;
+  last_stop_at?: string | null;
 }
 
 export const isDeviceOnline = (status?: DeviceStatusState): boolean => {
@@ -1014,5 +1016,15 @@ export const getLatestAgentBuild = (orgId?: string): Promise<AxiosResponse<Agent
 
 export const sendAgentMail = (data: SendAgentMailPayload): Promise<AxiosResponse<SendAgentMailResponse>> =>
   api.post<SendAgentMailResponse>('/agent-build/send-mail', data);
+
+export interface PushAgentUpdateResponse {
+  status: string;
+  notified_count: number;
+  sha256: string;
+  message: string;
+}
+
+export const pushAgentUpdate = (): Promise<AxiosResponse<PushAgentUpdateResponse>> =>
+  api.post<PushAgentUpdateResponse>('/agent-build/push-update');
 
 

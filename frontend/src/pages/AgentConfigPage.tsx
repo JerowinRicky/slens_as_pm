@@ -12,9 +12,9 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
 import {
-  getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail,
+  getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail, pushAgentUpdate,
   getOrgUsers, getAgentBuildHistory, getLatestAgentBuild, getAgentBuildConfig,
-  getAgentDeviceLimit, updateAgentDeviceLimit,
+  getAgentDeviceLimit, updateAgentDeviceLimit, getErrorMessage,
   type Organization, type UserAccount, type AgentBuildResult
 } from '../services/empApi';
 import { FormFieldSkeleton } from '../components/Skeletons';
@@ -373,6 +373,22 @@ export default function AgentConfigPage() {
     setMailSuccess('');
     setMailError('');
     setMailDialogOpen(true);
+  };
+
+  const [pushingUpdate, setPushingUpdate] = useState(false);
+  const [pushUpdateMsg, setPushUpdateMsg] = useState<string>('');
+
+  const handlePushUpdate = async () => {
+    setPushingUpdate(true);
+    setPushUpdateMsg('');
+    try {
+      const res = await pushAgentUpdate();
+      setPushUpdateMsg(res.data.message || `Update sent to ${res.data.notified_count} online device(s).`);
+    } catch (err) {
+      setPushUpdateMsg(getErrorMessage(err));
+    } finally {
+      setPushingUpdate(false);
+    }
   };
 
   const handleSendMail = async (e: React.FormEvent) => {
@@ -907,6 +923,23 @@ export default function AgentConfigPage() {
                     >
                       Send via Email to Employee
                     </Button>
+
+                    <Button
+                      variant="contained"
+                      color="secondary"
+                      fullWidth
+                      disabled={pushingUpdate}
+                      onClick={handlePushUpdate}
+                      sx={{ py: 0.8 }}
+                    >
+                      {pushingUpdate ? 'Pushing Update...' : 'Update Agent (Online Devices)'}
+                    </Button>
+
+                    {pushUpdateMsg && (
+                      <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', fontSize: '0.75rem' }}>
+                        {pushUpdateMsg}
+                      </Typography>
+                    )}
                   </Box>
                 </Box>
               )}

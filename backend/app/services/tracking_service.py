@@ -167,19 +167,50 @@ class TrackingService:
         return sanitized
 
     async def register_heartbeat(self, device_id: UUID, payload: dict) -> Heartbeat:
-        # Update device status tracking online status
+        stop_reason_raw = (payload.get("stop_reason") or "").strip()
+        is_stopping = bool(stop_reason_raw)
+        stop_reason_label = (
+            "Disk Full (Insufficient Storage)"
+            if stop_reason_raw.upper() == "DISK_FULL"
+            else (stop_reason_raw or None)
+        )
+
         await self.device_repo.update_device_status(
             device_id=device_id,
-            is_online=True,
+            is_online=not is_stopping,
             current_user=payload.get("active_user"),
             cpu_usage=payload.get("cpu_usage"),
             ram_usage=payload.get("ram_usage"),
             disk_usage=payload.get("disk_usage"),
-            public_ip=payload.get("network_ip")
+            public_ip=payload.get("network_ip"),
+            stop_reason=stop_reason_label,
         )
-        
-        # Save historical heartbeat entry
-        return await self.log_repo.create_heartbeat(device_id, payload)
+
+        if is_stopping:
+            from sqlalchemy import select
+            alert_type = (
+                "Agent Stopped - Disk Full"
+                if stop_reason_raw.upper() == "DISK_FULL"
+                else f"Agent Stopped - {stop_reason_raw}"
+            )
+            existing = await self.device_repo.db.execute(
+                select(Alert.id).where(
+                    Alert.device_id == device_id,
+                    Alert.alert_type == alert_type,
+                    Alert.is_resolved == False,
+                ).limit(1)
+            )
+            if not existing.scalar_one_or_none():
+                await self.log_repo.create_alert(device_id, {
+                    "alert_type": alert_type,
+                    "severity": "Critical",
+                    "title": f"Agent Service Stopped: {stop_reason_label}",
+                    "description": payload.get("stop_details") or "Agent stopped automatically because local storage is full.",
+                })
+
+        # Save historical heartbeat entry (exclude non-Heartbeat-column fields)
+        hb_data = {k: v for k, v in payload.items() if k not in ("stop_reason", "stop_details")}
+        return await self.log_repo.create_heartbeat(device_id, hb_data)
 
     async def log_applications(self, device_id: UUID, logs: List[dict]) -> None:
         logs = self._sanitize_activity_segments(logs)
