@@ -61,6 +61,79 @@ def evaluate_site_status(pol, domain: Optional[str], url: Optional[str] = None) 
     return "Uncategorized"
 
 
+def build_power_sessions(timestamps: List[datetime], tz_delta: timedelta) -> dict:
+    """Compute machine ON/OFF sessions and first/last heartbeat metadata from ordered timestamps."""
+    sessions = []
+    total_on_sec = 0
+    total_off_sec = 0
+    first_on_str = None
+    last_seen_str = None
+    first_on_iso = None
+    last_seen_iso = None
+
+    if timestamps:
+        normalized = [
+            t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
+            for t in timestamps
+        ]
+        first_on_str = (normalized[0] + tz_delta).strftime("%I:%M %p")
+        last_seen_str = (normalized[-1] + tz_delta).strftime("%I:%M %p")
+        first_on_iso = normalized[0].isoformat()
+        last_seen_iso = normalized[-1].isoformat()
+
+        cur_start = normalized[0]
+        cur_end = normalized[0]
+
+        for t in normalized[1:]:
+            diff = (t - cur_end).total_seconds()
+            if diff > 180:  # gap > 3 minutes => machine was OFF
+                on_dur = int((cur_end - cur_start).total_seconds()) + 60
+                off_dur = int(diff)
+                total_on_sec += on_dur
+                total_off_sec += off_dur
+
+                sessions.append({
+                    "status": "ON",
+                    "start": (cur_start + tz_delta).strftime("%I:%M %p"),
+                    "end": (cur_end + tz_delta).strftime("%I:%M %p"),
+                    "start_time": cur_start.isoformat(),
+                    "end_time": cur_end.isoformat(),
+                    "duration_seconds": on_dur,
+                })
+                sessions.append({
+                    "status": "OFF",
+                    "start": (cur_end + tz_delta).strftime("%I:%M %p"),
+                    "end": (t + tz_delta).strftime("%I:%M %p"),
+                    "start_time": cur_end.isoformat(),
+                    "end_time": t.isoformat(),
+                    "duration_seconds": off_dur,
+                })
+                cur_start = t
+            cur_end = t
+
+        final_on_dur = int((cur_end - cur_start).total_seconds()) + 60
+        total_on_sec += final_on_dur
+        sessions.append({
+            "status": "ON",
+            "start": (cur_start + tz_delta).strftime("%I:%M %p"),
+            "end": (cur_end + tz_delta).strftime("%I:%M %p"),
+            "start_time": cur_start.isoformat(),
+            "end_time": cur_end.isoformat(),
+            "duration_seconds": final_on_dur,
+        })
+
+    return {
+        "total_heartbeats": len(timestamps),
+        "first_on": first_on_str,
+        "last_seen": last_seen_str,
+        "first_on_time": first_on_iso,
+        "last_seen_time": last_seen_iso,
+        "total_on_seconds": total_on_sec,
+        "total_off_seconds": total_off_sec,
+        "sessions": sessions,
+    }
+
+
 class TrackingService:
     def __init__(self, db: AsyncSession):
         self.log_repo = LogRepository(db)

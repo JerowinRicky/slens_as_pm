@@ -994,64 +994,19 @@ async def get_detailed_productivity_analytics(
         device_hb_map[d_id].append(r[1])
 
     power_timelines = []
+    from app.services.tracking_service import build_power_sessions
     for d in devices:
         hbs = device_hb_map.get(d.id, [])
-        sessions = []
-        total_on_sec = 0
-        total_off_sec = 0
-        first_on_str = None
-        last_seen_str = None
-
-        if hbs:
-            first_on_str = (hbs[0] + tz_delta).strftime("%I:%M %p")
-            last_seen_str = (hbs[-1] + tz_delta).strftime("%I:%M %p")
-
-            cur_start = hbs[0]
-            cur_end = hbs[0]
-
-            for i in range(1, len(hbs)):
-                t = hbs[i]
-                diff = (t - cur_end).total_seconds()
-                if diff > 180:  # gap > 3 minutes => machine was OFF
-                    on_dur = int((cur_end - cur_start).total_seconds()) + 60
-                    off_dur = int(diff)
-                    total_on_sec += on_dur
-                    total_off_sec += off_dur
-
-                    sessions.append({
-                        "status": "ON",
-                        "start": (cur_start + tz_delta).strftime("%I:%M %p"),
-                        "end": (cur_end + tz_delta).strftime("%I:%M %p"),
-                        "duration_seconds": on_dur
-                    })
-                    sessions.append({
-                        "status": "OFF",
-                        "start": (cur_end + tz_delta).strftime("%I:%M %p"),
-                        "end": (t + tz_delta).strftime("%I:%M %p"),
-                        "duration_seconds": off_dur
-                    })
-                    cur_start = t
-                cur_end = t
-
-            final_on_dur = int((cur_end - cur_start).total_seconds()) + 60
-            total_on_sec += final_on_dur
-            sessions.append({
-                "status": "ON",
-                "start": (cur_start + tz_delta).strftime("%I:%M %p"),
-                "end": (cur_end + tz_delta).strftime("%I:%M %p"),
-                "duration_seconds": final_on_dur
-            })
+        power_data = build_power_sessions(hbs, tz_delta)
+        is_online = bool(d.status_state and d.status_state.is_online)
 
         power_timelines.append({
             "device_id": str(d.id),
             "hostname": d.hostname,
             "user_name": d.custom_user_name or (d.status_state.current_user if d.status_state else "Unknown") or "Unknown",
-            "current_status": "Online" if (d.status_state and d.status_state.is_online) else "Offline",
-            "first_on": first_on_str,
-            "last_seen": last_seen_str,
-            "total_on_seconds": total_on_sec,
-            "total_off_seconds": total_off_sec,
-            "sessions": sessions
+            "current_status": "Online" if is_online else "Offline",
+            "is_currently_online": is_online,
+            **power_data,
         })
 
     # 8. Aggregate Input Activity respecting team/device/date/category filters

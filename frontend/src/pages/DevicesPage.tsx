@@ -15,7 +15,7 @@ import {
   KeyboardArrowDown, KeyboardArrowUp, Search, Check
 } from '@mui/icons-material';
 import {
-  getDevices, approveDevice, blockDevice, getPolicies,
+  getDevices, approveDevice, bulkApproveDevices, blockDevice, getPolicies,
   updateDeviceUserName, isDeviceOnline, deleteDevice, getDeletedDevices, updateDevicePolicy,
   getTeams, createTeam, updateTeam, deleteTeam, assignDeviceTeam,
   type Device, type Policy, type Team
@@ -38,6 +38,12 @@ export default function DevicesPage() {
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [approvalPolicyId, setApprovalPolicyId] = useState<string>('');
+  const [approvalTeamId, setApprovalTeamId] = useState<string>('');
+  const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
+  const [bulkApproveOpen, setBulkApproveOpen] = useState(false);
+  const [bulkPolicyId, setBulkPolicyId] = useState<string>('');
+  const [bulkTeamId, setBulkTeamId] = useState<string>('');
+  const [bulkApproving, setBulkApproving] = useState(false);
   const [editingDevice, setEditingDevice] = useState<Device | null>(null);
   const [editUserName, setEditUserName] = useState('');
   const [savingName, setSavingName] = useState(false);
@@ -49,6 +55,7 @@ export default function DevicesPage() {
   const [viewingHistoryDevice, setViewingHistoryDevice] = useState<Device | null>(null);
   const [policyChangeDevice, setPolicyChangeDevice] = useState<Device | null>(null);
   const [selectedNewPolicyId, setSelectedNewPolicyId] = useState<string>('');
+  const [selectedNewTeamId, setSelectedNewTeamId] = useState<string>('');
   const [policySaving, setPolicySaving] = useState(false);
 
   // Teams State
@@ -164,21 +171,33 @@ export default function DevicesPage() {
     }
   };
 
+  const getMatchingTeamsForPolicy = (policyId: string) =>
+    policyId ? teams.filter((t) => t.policy_id === policyId) : [];
+
+  const resolveDefaultTeamForPolicy = (policyId: string, fallbackTeamId = '') => {
+    const matches = getMatchingTeamsForPolicy(policyId);
+    return matches.length > 0 ? matches[0].id : fallbackTeamId;
+  };
+
   const handleOpenPolicyChange = (device: Device) => {
+    const initialPolicy = device.policy_id || '';
     setPolicyChangeDevice(device);
-    setSelectedNewPolicyId(device.policy_id || '');
+    setSelectedNewPolicyId(initialPolicy);
+    setSelectedNewTeamId(device.team_id || resolveDefaultTeamForPolicy(initialPolicy, ''));
   };
 
   const handleSavePolicyChange = async () => {
     if (!policyChangeDevice) return;
     setPolicySaving(true);
     try {
-      await updateDevicePolicy(policyChangeDevice.id, selectedNewPolicyId || null);
+      const res = await updateDevicePolicy(
+        policyChangeDevice.id,
+        selectedNewPolicyId || null,
+        selectedNewTeamId || null,
+        false
+      );
       if (selectedDevice && selectedDevice.id === policyChangeDevice.id) {
-        setSelectedDevice({
-          ...selectedDevice,
-          policy_id: selectedNewPolicyId || undefined,
-        });
+        setSelectedDevice(res.data);
       }
       setPolicyChangeDevice(null);
       fetchDevices();
@@ -236,8 +255,42 @@ export default function DevicesPage() {
   }, []);
 
   const handleApproveClick = (device: Device) => {
+    const initialPolicy = device.policy_id || '';
     setSelectedDevice(device);
-    setApprovalPolicyId(device.policy_id || '');
+    setApprovalPolicyId(initialPolicy);
+    setApprovalTeamId(device.team_id || resolveDefaultTeamForPolicy(initialPolicy, ''));
+  };
+
+  const handleOpenBulkApprove = () => {
+    setBulkPolicyId('');
+    setBulkTeamId('');
+    setBulkApproveOpen(true);
+  };
+
+  const handleConfirmBulkApprove = async () => {
+    const targetIds = selectedDeviceIds.filter((id) => {
+      const dev = devices.find((d) => d.id === id);
+      return dev && dev.status !== 'Approved';
+    });
+    if (targetIds.length === 0) return;
+
+    setBulkApproving(true);
+    try {
+      await bulkApproveDevices({
+        device_ids: targetIds,
+        policy_id: bulkPolicyId || null,
+        team_id: bulkTeamId || null,
+        auto_assign_team: false,
+      });
+      setBulkApproveOpen(false);
+      setSelectedDeviceIds([]);
+      fetchDevices();
+    } catch (err) {
+      console.error('Failed to bulk approve devices:', err);
+      alert('Failed to approve selected devices');
+    } finally {
+      setBulkApproving(false);
+    }
   };
 
   const handleBlock = async (id: string) => {
@@ -261,13 +314,115 @@ export default function DevicesPage() {
   };
 
   const offlineCount = devices.filter(d => !isDeviceOnline(d.status_state)).length;
+  const unapprovedCount = devices.filter(d => d.status === 'Pending').length;
 
   const filteredDevices = devices.filter((d) => {
     if (selectedTeamFilter === 'all') return true;
+    if (selectedTeamFilter === 'unapproved') return d.status === 'Pending';
     if (selectedTeamFilter === 'unassigned') return !d.team_id;
     if (selectedTeamFilter === 'offline') return !isDeviceOnline(d.status_state);
     return d.team_id === selectedTeamFilter;
   });
+
+  useEffect(() => {
+    setSelectedDeviceIds([]);
+  }, [selectedTeamFilter]);
+
+  const visibleIds = filteredDevices.map((d) => d.id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedDeviceIds.includes(id));
+  const someVisibleSelected = visibleIds.some((id) => selectedDeviceIds.includes(id)) && !allVisibleSelected;
+  const selectedApprovableIds = selectedDeviceIds.filter((id) => {
+    const dev = devices.find((d) => d.id === id);
+    return dev && dev.status !== 'Approved';
+  });
+
+  const toggleSelectAllVisible = (checked: boolean) => {
+    if (checked) {
+      setSelectedDeviceIds(visibleIds);
+    } else {
+      setSelectedDeviceIds([]);
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedDeviceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const renderPolicyAndTeamControls = (
+    policyId: string,
+    onPolicyChange: (id: string) => void,
+    teamId: string,
+    onTeamChange: (id: string) => void,
+    idPrefix: string,
+    emptyPolicyLabel = 'Default Policy'
+  ) => {
+    const matchingTeams = getMatchingTeamsForPolicy(policyId);
+    const matchingIds = new Set(matchingTeams.map((t) => t.id));
+    const otherTeams = teams.filter((t) => !matchingIds.has(t.id));
+    const selectedTeamObj = teams.find((t) => t.id === teamId);
+
+    return (
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <FormControl size="small" fullWidth>
+          <InputLabel id={`${idPrefix}-policy-label`}>Monitoring Policy</InputLabel>
+          <Select
+            labelId={`${idPrefix}-policy-label`}
+            value={policyId}
+            label="Monitoring Policy"
+            onChange={(e) => {
+              const nextPolicy = e.target.value as string;
+              onPolicyChange(nextPolicy);
+              onTeamChange(resolveDefaultTeamForPolicy(nextPolicy, ''));
+            }}
+          >
+            <MenuItem value=""><em>{emptyPolicyLabel}</em></MenuItem>
+            {policies.map((p) => {
+              const linkedCount = teams.filter((t) => t.policy_id === p.id).length;
+              return (
+                <MenuItem key={p.id} value={p.id}>
+                  {p.name}{linkedCount > 0 ? ` (${linkedCount} ${linkedCount === 1 ? 'team' : 'teams'})` : ''}
+                </MenuItem>
+              );
+            })}
+          </Select>
+        </FormControl>
+
+        <FormControl size="small" fullWidth>
+          <InputLabel id={`${idPrefix}-team-label`}>Assign Team</InputLabel>
+          <Select
+            labelId={`${idPrefix}-team-label`}
+            value={teamId}
+            label="Assign Team"
+            onChange={(e) => onTeamChange(e.target.value as string)}
+          >
+            <MenuItem value=""><em>Keep Unassigned / Current</em></MenuItem>
+            {matchingTeams.map((t) => (
+              <MenuItem key={t.id} value={t.id}>
+                {t.name} (Uses Selected Policy)
+              </MenuItem>
+            ))}
+            {otherTeams.map((t) => (
+              <MenuItem key={t.id} value={t.id}>
+                {t.name}{t.policy_name ? ` • ${t.policy_name}` : ''}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        {policyId && (
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem', mt: -0.5 }}>
+            {matchingTeams.length === 1
+              ? `Auto-matched to team "${matchingTeams[0].name}" (uses this policy).`
+              : matchingTeams.length > 1
+                ? `${matchingTeams.length} teams use this policy — pre-selected "${selectedTeamObj?.name || matchingTeams[0].name}". Switch above if needed.`
+                : 'No team is linked to this policy yet. Leave as-is or pick a team above.'}
+          </Typography>
+        )}
+      </Box>
+    );
+  };
 
   return (
     <Box>
@@ -325,6 +480,21 @@ export default function DevicesPage() {
                 color: selectedTeamFilter === 'all' ? '#ffffff' : '#334155',
                 '&:hover': {
                   bgcolor: selectedTeamFilter === 'all' ? '#1D4ED8' : '#E2E8F0',
+                },
+              }}
+            />
+
+            <Chip
+              label={`Unapproved (${unapprovedCount})`}
+              size="small"
+              onClick={() => setSelectedTeamFilter('unapproved')}
+              sx={{
+                fontWeight: 600,
+                cursor: 'pointer',
+                bgcolor: selectedTeamFilter === 'unapproved' ? '#F59E0B' : 'rgba(245,158,11,0.1)',
+                color: selectedTeamFilter === 'unapproved' ? '#ffffff' : '#D97706',
+                '&:hover': {
+                  bgcolor: selectedTeamFilter === 'unapproved' ? '#D97706' : 'rgba(245,158,11,0.18)',
                 },
               }}
             />
@@ -400,30 +570,52 @@ export default function DevicesPage() {
             })()}
           </Box>
 
-          {/* Right: Open / Close Teams Dropdown Button */}
-          <Button
-            size="small"
-            variant={teamsPanelOpen ? "contained" : "outlined"}
-            onClick={() => setTeamsPanelOpen(prev => !prev)}
-            endIcon={teamsPanelOpen ? <KeyboardArrowUp sx={{ fontSize: 18 }} /> : <KeyboardArrowDown sx={{ fontSize: 18 }} />}
-            sx={{
-              height: 30,
-              px: 1.5,
-              textTransform: 'none',
-              fontWeight: 600,
-              fontSize: '0.78rem',
-              borderRadius: '8px',
-              bgcolor: teamsPanelOpen ? '#2563EB' : '#ffffff',
-              color: teamsPanelOpen ? '#ffffff' : '#334155',
-              borderColor: teamsPanelOpen ? '#2563EB' : '#E2E8F0',
-              '&:hover': {
-                bgcolor: teamsPanelOpen ? '#1D4ED8' : '#F8FAFC',
-                borderColor: teamsPanelOpen ? '#1D4ED8' : '#CBD5E1',
-              },
-            }}
-          >
-            Teams ({teams.length})
-          </Button>
+          {/* Right: Bulk Approve Selected + Open/Close Teams Dropdown Button */}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            {isAdminOrAbove && selectedApprovableIds.length > 0 && (
+              <Button
+                size="small"
+                variant="contained"
+                color="success"
+                startIcon={<CheckCircle sx={{ fontSize: 16 }} />}
+                onClick={handleOpenBulkApprove}
+                sx={{
+                  height: 30,
+                  px: 1.5,
+                  textTransform: 'none',
+                  fontWeight: 700,
+                  fontSize: '0.76rem',
+                  borderRadius: '8px',
+                }}
+              >
+                Approve Selected ({selectedApprovableIds.length})
+              </Button>
+            )}
+
+            <Button
+              size="small"
+              variant={teamsPanelOpen ? "contained" : "outlined"}
+              onClick={() => setTeamsPanelOpen(prev => !prev)}
+              endIcon={teamsPanelOpen ? <KeyboardArrowUp sx={{ fontSize: 18 }} /> : <KeyboardArrowDown sx={{ fontSize: 18 }} />}
+              sx={{
+                height: 30,
+                px: 1.5,
+                textTransform: 'none',
+                fontWeight: 600,
+                fontSize: '0.78rem',
+                borderRadius: '8px',
+                bgcolor: teamsPanelOpen ? '#2563EB' : '#ffffff',
+                color: teamsPanelOpen ? '#ffffff' : '#334155',
+                borderColor: teamsPanelOpen ? '#2563EB' : '#E2E8F0',
+                '&:hover': {
+                  bgcolor: teamsPanelOpen ? '#1D4ED8' : '#F8FAFC',
+                  borderColor: teamsPanelOpen ? '#1D4ED8' : '#CBD5E1',
+                },
+              }}
+            >
+              Teams ({teams.length})
+            </Button>
+          </Box>
         </Box>
 
         {/* Collapsible Dropdown Panel */}
@@ -632,6 +824,17 @@ export default function DevicesPage() {
           <Table>
             <TableHead>
               <TableRow>
+                {isAdminOrAbove && (
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      size="small"
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      onChange={(e) => toggleSelectAllVisible(e.target.checked)}
+                      disabled={filteredDevices.length === 0}
+                    />
+                  </TableCell>
+                )}
                 {['Hostname', 'User name', 'Team', 'OS', 'CPU', 'RAM', 'Agent Version', 'Status', 'Online', 'IP', 'Actions'].map((h) => (
                   <TableCell key={h}>{h}</TableCell>
                 ))}
@@ -641,19 +844,30 @@ export default function DevicesPage() {
               {loading
                 ? [...Array(5)].map((_, i) => (
                   <TableRow key={i}>
-                    {[...Array(11)].map((__, j) => (
+                    {[...Array(isAdminOrAbove ? 12 : 11)].map((__, j) => (
                       <TableCell key={j}><Skeleton sx={{ bgcolor: '#F1F5F9' }} /></TableCell>
                     ))}
                   </TableRow>
                 ))
                 : filteredDevices.map((d) => {
                   const statusStyle = STATUS_STYLE[d.status] ?? { color: '#929cb0', bg: 'rgba(146,156,176,0.1)' };
+                  const isChecked = selectedDeviceIds.includes(d.id);
                   return (
                     <TableRow
                       key={d.id}
                       hover
+                      selected={isChecked}
                       sx={{ '&:hover': { bgcolor: '#F8FAFC' } }}
                     >
+                      {isAdminOrAbove && (
+                        <TableCell padding="checkbox">
+                          <Checkbox
+                            size="small"
+                            checked={isChecked}
+                            onChange={() => toggleSelectRow(d.id)}
+                          />
+                        </TableCell>
+                      )}
                       <TableCell>
                         <Link to={`/device/${d.id}`} style={{ textDecoration: 'none' }}>
                           <Typography
@@ -756,10 +970,7 @@ export default function DevicesPage() {
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         <Box sx={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'nowrap', gap: 0.25 }}>
                           <Tooltip title="View Details">
-                            <IconButton size="small" sx={{ color: 'secondary.main' }} onClick={() => {
-                              setSelectedDevice(d);
-                              setApprovalPolicyId('');
-                            }}>
+                            <IconButton size="small" sx={{ color: 'secondary.main' }} onClick={() => handleApproveClick(d)}>
                               <Info fontSize="small" />
                             </IconButton>
                           </Tooltip>
@@ -938,38 +1149,34 @@ export default function DevicesPage() {
                     ? 'This device is currently blocked. Select a policy and approve to re-activate monitoring.'
                     : 'Choose a monitoring policy to apply to this endpoint before approving.'}
                 </Typography>
-                <Grid container spacing={2} sx={{ alignItems: 'center' }}>
-                  <Grid size={{ xs: 12, sm: 8 }}>
-                    <FormControl size="small" fullWidth>
-                      <InputLabel id="policy-select-label">Monitoring Policy</InputLabel>
-                      <Select
-                        labelId="policy-select-label"
-                        value={approvalPolicyId}
-                        label="Monitoring Policy"
-                        onChange={(e) => setApprovalPolicyId(e.target.value as string)}
-                      >
-                        <MenuItem value=""><em>Default Policy</em></MenuItem>
-                        {policies.map((p) => (
-                          <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 4 }}>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                  {renderPolicyAndTeamControls(
+                    approvalPolicyId,
+                    setApprovalPolicyId,
+                    approvalTeamId,
+                    setApprovalTeamId,
+                    'single-approve',
+                    'Default Policy'
+                  )}
+                  <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <Button
                       variant="contained"
                       color="success"
-                      fullWidth
                       onClick={async () => {
-                        await approveDevice(selectedDevice.id, approvalPolicyId || undefined);
+                        await approveDevice(
+                          selectedDevice.id,
+                          approvalPolicyId || undefined,
+                          approvalTeamId || null,
+                          false
+                        );
                         setSelectedDevice(null);
                         fetchDevices();
                       }}
                     >
                       Approve Device
                     </Button>
-                  </Grid>
-                </Grid>
+                  </Box>
+                </Box>
               </Box>
             )}
           </DialogContent>
@@ -1209,26 +1416,16 @@ export default function DevicesPage() {
         </DialogTitle>
         <DialogContent sx={{ pt: 1 }}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Assign a monitoring policy to <strong>{policyChangeDevice?.hostname}</strong>. Changes will automatically take effect on the agent within 60 seconds.
+            Assign a monitoring policy to <strong>{policyChangeDevice?.hostname}</strong>. Selecting a policy automatically matches any team using that policy.
           </Typography>
-          <FormControl fullWidth size="small">
-            <InputLabel id="assign-policy-select-label">Monitoring Policy</InputLabel>
-            <Select
-              labelId="assign-policy-select-label"
-              value={selectedNewPolicyId}
-              label="Monitoring Policy"
-              onChange={(e) => setSelectedNewPolicyId(e.target.value as string)}
-            >
-              <MenuItem value="">
-                <em>Default Enrollment Policy</em>
-              </MenuItem>
-              {policies.map((p) => (
-                <MenuItem key={p.id} value={p.id}>
-                  {p.name} ({p.capture_screenshots ? `Screenshots ${p.screenshot_interval_minutes}m` : 'No Screenshots'}, Idle {p.idle_threshold_seconds / 60}m)
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          {renderPolicyAndTeamControls(
+            selectedNewPolicyId,
+            setSelectedNewPolicyId,
+            selectedNewTeamId,
+            setSelectedNewTeamId,
+            'change-policy',
+            'Default Enrollment Policy'
+          )}
         </DialogContent>
         <DialogActions sx={{ p: 2, pt: 0 }}>
           <Button onClick={() => setPolicyChangeDevice(null)} sx={{ textTransform: 'none', color: '#64748B' }}>
@@ -1403,6 +1600,52 @@ export default function DevicesPage() {
           </DialogActions>
         </Dialog>
       )}
+
+      {/* Bulk Approve Selected Devices Dialog */}
+      <Dialog
+        open={bulkApproveOpen}
+        onClose={() => !bulkApproving && setBulkApproveOpen(false)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle sx={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <CheckCircle sx={{ fontSize: 20, color: '#10B981' }} />
+          Approve {selectedApprovableIds.length} Selected {selectedApprovableIds.length === 1 ? 'Device' : 'Devices'}
+        </DialogTitle>
+        <DialogContent sx={{ pt: 1 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Choose a monitoring policy to apply to all selected devices. If a team uses that policy, it will be assigned automatically.
+          </Typography>
+          {renderPolicyAndTeamControls(
+            bulkPolicyId,
+            setBulkPolicyId,
+            bulkTeamId,
+            setBulkTeamId,
+            'bulk-approve',
+            'Default Policy'
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2, pt: 0 }}>
+          <Button
+            onClick={() => setBulkApproveOpen(false)}
+            disabled={bulkApproving}
+            sx={{ textTransform: 'none', color: '#64748B' }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="success"
+            onClick={handleConfirmBulkApprove}
+            disabled={bulkApproving || selectedApprovableIds.length === 0}
+            sx={{ textTransform: 'none', fontWeight: 700 }}
+          >
+            {bulkApproving
+              ? 'Approving...'
+              : `Approve ${selectedApprovableIds.length} ${selectedApprovableIds.length === 1 ? 'Device' : 'Devices'}`}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Quick Assign Device to Team Dialog */}
       <Dialog

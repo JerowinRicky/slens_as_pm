@@ -8,13 +8,13 @@ from pydantic import BaseModel
 
 from app.db.session import get_db
 from app.services.device_service import DeviceService
-from app.services.tracking_service import evaluate_app_status, evaluate_site_status
+from app.services.tracking_service import evaluate_app_status, evaluate_site_status, build_power_sessions
 from app.schemas.device import (
-    DeviceRegister, DeviceApprove, DeviceResponse, DeviceUpdateUserName,
+    DeviceRegister, DeviceApprove, DeviceBulkApprove, DeviceResponse, DeviceUpdateUserName,
     DeviceInventoryPayload, DevicePolicyAssign, DeviceAssignTeam
 )
 from app.schemas.log import AlertResponse
-from app.models.log import ApplicationLog, BrowserLog, Alert, InputActivityLog
+from app.models.log import ApplicationLog, BrowserLog, Alert, InputActivityLog, Heartbeat
 from app.models.device import Device
 from app.api.dependencies import get_current_active_user, RoleChecker, PermissionChecker, AdminOrAboveChecker, get_current_device
 from app.models.user import User
@@ -120,6 +120,32 @@ async def list_deleted_devices(
     deleted_devices = await device_service.list_deleted_devices(org_id)
     return deleted_devices
 
+@router.put("/bulk-approve", response_model=List[DeviceResponse])
+async def bulk_approve_devices(
+    request: Request,
+    payload: DeviceBulkApprove,
+    current_user: User = Depends(PermissionChecker("approve_devices")),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
+    devices = await device_service.bulk_approve_devices(payload, org_id=org_id)
+    ip_addr = request.client.host if request.client else None
+    await audit.record(
+        db,
+        user_id=current_user.id,
+        action="DEVICES_BULK_APPROVED",
+        entity_affected="Device",
+        details={
+            "device_ids": [str(d.id) for d in devices],
+            "count": len(devices),
+            "policy_id": str(payload.policy_id) if payload.policy_id else None,
+            "team_id": str(payload.team_id) if payload.team_id else None,
+        },
+        ip_address=ip_addr,
+    )
+    return devices
+
 @router.put("/{device_id}/approve", response_model=DeviceResponse)
 async def approve_device(
     request: Request,
@@ -129,10 +155,11 @@ async def approve_device(
     db: AsyncSession = Depends(get_db)
 ):
     device_service = DeviceService(db)
-    device = await device_service.approve_device(device_id, payload)
+    org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
+    device = await device_service.approve_device(device_id, payload, org_id=org_id)
     ip_addr = request.client.host if request.client else None
     await audit.record(db, user_id=current_user.id, action="DEVICE_APPROVED", entity_affected="Device",
-                       details={"device_id": str(device_id), "hostname": device.hostname, "policy_id": str(payload.policy_id) if payload.policy_id else None},
+                       details={"device_id": str(device_id), "hostname": device.hostname, "policy_id": str(payload.policy_id) if payload.policy_id else None, "team_id": str(device.team_id) if device.team_id else None},
                        ip_address=ip_addr)
     return device
 
@@ -188,14 +215,25 @@ async def update_device_policy(
 ):
     device_service = DeviceService(db)
     org_id = current_user.organization_id if current_user.role != "SuperAdmin" else None
-    device = await device_service.change_device_policy(device_id, payload.policy_id, org_id)
+    device = await device_service.change_device_policy(
+        device_id,
+        payload.policy_id,
+        org_id,
+        team_id=payload.team_id,
+        auto_assign_team=payload.auto_assign_team,
+    )
     ip_addr = request.client.host if request.client else None
     await audit.record(
         db,
         user_id=current_user.id,
         action="DEVICE_POLICY_UPDATED",
         entity_affected="Device",
-        details={"device_id": str(device_id), "hostname": device.hostname, "policy_id": str(payload.policy_id) if payload.policy_id else None},
+        details={
+            "device_id": str(device_id),
+            "hostname": device.hostname,
+            "policy_id": str(payload.policy_id) if payload.policy_id else None,
+            "team_id": str(device.team_id) if device.team_id else None,
+        },
         ip_address=ip_addr
     )
     return device
@@ -614,5 +652,90 @@ async def get_device_input_activity(
                 "jiggler_suspected": r.jiggler_suspected,
             }
             for r in recent_rows.scalars().all()
+        ],
+    }
+
+
+@router.get("/{device_id}/heartbeats")
+async def get_device_heartbeats(
+    device_id: UUID,
+    hours: int = 24,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    tz_offset_minutes: int = 0,
+    limit: int = 200,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
+    device_service = DeviceService(db)
+    device = await device_service.device_repo.get_by_id(device_id)
+    if not device or device.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=404, detail="Device not found")
+
+    tz_delta = timedelta(minutes=tz_offset_minutes)
+    now_utc = datetime.now(timezone.utc)
+
+    if start_date:
+        local_start = datetime.fromisoformat(start_date).replace(tzinfo=timezone.utc)
+        local_end = datetime.fromisoformat(end_date or start_date).replace(tzinfo=timezone.utc) + timedelta(days=1, microseconds=-1)
+        since = local_start - tz_delta
+        until = local_end - tz_delta
+    else:
+        since = now_utc - timedelta(hours=hours)
+        until = now_utc
+
+    hb_timestamps_res = await db.execute(
+        select(Heartbeat.timestamp)
+        .where(
+            Heartbeat.device_id == device_id,
+            Heartbeat.timestamp >= since,
+            Heartbeat.timestamp <= until,
+        )
+        .order_by(Heartbeat.timestamp.asc())
+    )
+    hb_timestamps = [r[0] for r in hb_timestamps_res.all()]
+    power_data = build_power_sessions(hb_timestamps, tz_delta)
+
+    # Always include today's summary (local day based on tz_offset_minutes)
+    now_local = now_utc + tz_delta
+    today_since = now_local.replace(hour=0, minute=0, second=0, microsecond=0) - tz_delta
+    today_hb_res = await db.execute(
+        select(Heartbeat.timestamp)
+        .where(
+            Heartbeat.device_id == device_id,
+            Heartbeat.timestamp >= today_since,
+            Heartbeat.timestamp <= now_utc,
+        )
+        .order_by(Heartbeat.timestamp.asc())
+    )
+    today_timestamps = [r[0] for r in today_hb_res.all()]
+    today_power = build_power_sessions(today_timestamps, tz_delta)
+
+    recent_res = await db.execute(
+        select(Heartbeat)
+        .where(
+            Heartbeat.device_id == device_id,
+            Heartbeat.timestamp >= since,
+            Heartbeat.timestamp <= until,
+        )
+        .order_by(desc(Heartbeat.timestamp))
+        .limit(limit)
+    )
+    recent_rows = list(recent_res.scalars().all())
+
+    return {
+        "summary": power_data,
+        "today_summary": today_power,
+        "recent": [
+            {
+                "id": hb.id,
+                "timestamp": hb.timestamp.isoformat(),
+                "cpu_usage": hb.cpu_usage,
+                "ram_usage": hb.ram_usage,
+                "disk_usage": hb.disk_usage,
+                "active_user": hb.active_user,
+                "network_ip": hb.network_ip,
+            }
+            for hb in recent_rows
         ],
     }

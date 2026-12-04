@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 import jwt
 
 from app.repositories.device_repository import DeviceRepository
-from app.schemas.device import DeviceRegister, DeviceApprove
+from app.schemas.device import DeviceRegister, DeviceApprove, DeviceBulkApprove
 from app.models.device import Device, Policy, AgentBuild, AgentConfig
 from app.models.user import Organization, Team
 from app.auth.jwt import decode_enrollment_token, create_access_token
@@ -214,21 +214,98 @@ class DeviceService:
         encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
         return encoded_jwt
 
-    async def approve_device(self, device_id: UUID, approval_data: DeviceApprove) -> Device:
+    async def _resolve_policy_and_team(
+        self,
+        organization_id: UUID,
+        policy_id: Optional[UUID],
+        team_id: Optional[UUID],
+        auto_assign_team: bool = True,
+    ) -> tuple[Optional[UUID], Optional[UUID], bool]:
+        """Validate policy & team for org; auto-resolve matching team from policy when requested."""
+        resolved_policy_id: Optional[UUID] = None
+        if policy_id:
+            policy = await self.device_repo.get_policy(policy_id)
+            if not policy or policy.organization_id != organization_id:
+                raise HTTPException(status_code=400, detail="Invalid policy specified")
+            resolved_policy_id = policy_id
+
+        if team_id:
+            team = await self.device_repo.get_team(team_id)
+            if not team or team.organization_id != organization_id:
+                raise HTTPException(status_code=400, detail="Invalid team specified")
+            return resolved_policy_id, team_id, True
+
+        if auto_assign_team and resolved_policy_id:
+            org_teams = await self.device_repo.get_teams_by_org(organization_id)
+            matching = next((t for t in org_teams if t.policy_id == resolved_policy_id), None)
+            if matching:
+                return resolved_policy_id, matching.id, True
+
+        return resolved_policy_id, None, False
+
+    async def approve_device(self, device_id: UUID, approval_data: DeviceApprove, org_id: Optional[UUID] = None) -> Device:
         device = await self.device_repo.get_by_id(device_id)
         if not device:
             raise HTTPException(status_code=404, detail="Device not found")
-            
+        if org_id and device.organization_id != org_id:
+            raise HTTPException(status_code=403, detail="Not authorized to approve this device")
+
+        resolved_policy_id, resolved_team_id, should_set_team = await self._resolve_policy_and_team(
+            device.organization_id,
+            approval_data.policy_id,
+            approval_data.team_id,
+            approval_data.auto_assign_team,
+        )
+
         device.status = "Approved"
         device.updated_at = datetime.now(timezone.utc)
-        if approval_data.policy_id:
-            policy = await self.device_repo.get_policy(approval_data.policy_id)
-            if not policy or policy.organization_id != device.organization_id:
-                raise HTTPException(status_code=400, detail="Invalid policy specified")
-            device.policy_id = approval_data.policy_id
-            
+        if resolved_policy_id:
+            device.policy_id = resolved_policy_id
+        if should_set_team:
+            device.team_id = resolved_team_id
+
         await self.device_repo.db.commit()
         return await self.device_repo.get_with_status(device.id)
+
+    async def bulk_approve_devices(
+        self,
+        payload: DeviceBulkApprove,
+        org_id: Optional[UUID] = None,
+    ) -> List[Device]:
+        """Approve multiple devices at once with optional policy and automatic/selected team assignment."""
+        approved_devices: List[Device] = []
+        now = datetime.now(timezone.utc)
+        cache_by_org: dict[UUID, tuple[Optional[UUID], Optional[UUID], bool]] = {}
+
+        for dev_id in payload.device_ids:
+            device = await self.device_repo.get_by_id(dev_id)
+            if not device:
+                raise HTTPException(status_code=404, detail=f"Device not found: {dev_id}")
+            if org_id and device.organization_id != org_id:
+                raise HTTPException(status_code=403, detail="Not authorized to approve one or more selected devices")
+
+            if device.organization_id not in cache_by_org:
+                cache_by_org[device.organization_id] = await self._resolve_policy_and_team(
+                    device.organization_id,
+                    payload.policy_id,
+                    payload.team_id,
+                    payload.auto_assign_team,
+                )
+
+            resolved_policy_id, resolved_team_id, should_set_team = cache_by_org[device.organization_id]
+            device.status = "Approved"
+            device.updated_at = now
+            if resolved_policy_id:
+                device.policy_id = resolved_policy_id
+            if should_set_team:
+                device.team_id = resolved_team_id
+
+        await self.device_repo.db.commit()
+        for dev_id in payload.device_ids:
+            loaded = await self.device_repo.get_with_status(dev_id)
+            if loaded:
+                approved_devices.append(loaded)
+        return approved_devices
 
     async def block_device(self, device_id: UUID) -> Device:
         device = await self.device_repo.get_by_id(device_id)
@@ -366,20 +443,29 @@ class DeviceService:
             raise HTTPException(status_code=403, detail="Not authorized to delete this policy")
         return await self.device_repo.delete_policy(policy_id)
 
-    async def change_device_policy(self, device_id: UUID, policy_id: Optional[UUID], org_id: Optional[UUID] = None) -> Device:
+    async def change_device_policy(
+        self,
+        device_id: UUID,
+        policy_id: Optional[UUID],
+        org_id: Optional[UUID] = None,
+        team_id: Optional[UUID] = None,
+        auto_assign_team: bool = True,
+    ) -> Device:
         device = await self.device_repo.get_by_id(device_id)
         if not device:
             raise HTTPException(status_code=404, detail="Device not found")
         if org_id and device.organization_id != org_id:
             raise HTTPException(status_code=403, detail="Not authorized to modify this device")
-        
-        if policy_id:
-            policy = await self.device_repo.get_policy(policy_id)
-            if not policy or policy.organization_id != device.organization_id:
-                raise HTTPException(status_code=400, detail="Invalid policy specified")
-            device.policy_id = policy_id
-        else:
-            device.policy_id = None
+
+        resolved_policy_id, resolved_team_id, should_set_team = await self._resolve_policy_and_team(
+            device.organization_id,
+            policy_id,
+            team_id,
+            auto_assign_team,
+        )
+        device.policy_id = resolved_policy_id
+        if should_set_team:
+            device.team_id = resolved_team_id
 
         device.updated_at = datetime.now(timezone.utc)
         await self.device_repo.db.commit()

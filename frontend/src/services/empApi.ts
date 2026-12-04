@@ -346,6 +346,8 @@ export interface DevicePowerSession {
   status: 'ON' | 'OFF';
   start: string;
   end: string;
+  start_time?: string;
+  end_time?: string;
   duration_seconds: number;
 }
 
@@ -355,8 +357,12 @@ export interface DevicePowerTimeline {
   user_name: string;
   team_name?: string;
   current_status: 'Online' | 'Offline';
+  is_currently_online?: boolean;
   first_on?: string | null;
   last_seen?: string | null;
+  first_on_time?: string | null;
+  last_seen_time?: string | null;
+  total_heartbeats?: number;
   total_on_seconds: number;
   total_off_seconds: number;
   sessions: DevicePowerSession[];
@@ -589,8 +595,24 @@ export const getDevices = (): Promise<AxiosResponse<Device[]>> =>
 export const getEnrollmentToken = (orgId?: string): Promise<AxiosResponse<{ enrollment_token: string }>> =>
   api.get<{ enrollment_token: string }>(`/devices/enrollment-token${orgId ? `?org_id=${orgId}` : ''}`);
 
-export const approveDevice = (id: string, policy_id?: string): Promise<AxiosResponse<Device>> =>
-  api.put<Device>(`/devices/${id}/approve`, { policy_id });
+export const approveDevice = (
+  id: string,
+  policy_id?: string,
+  team_id?: string | null,
+  auto_assign_team = true
+): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${id}/approve`, { policy_id, team_id, auto_assign_team });
+
+export const bulkApproveDevices = (payload: {
+  device_ids: string[];
+  policy_id?: string | null;
+  team_id?: string | null;
+  auto_assign_team?: boolean;
+}): Promise<AxiosResponse<Device[]>> =>
+  api.put<Device[]>('/devices/bulk-approve', {
+    auto_assign_team: true,
+    ...payload,
+  });
 
 export const blockDevice = (id: string): Promise<AxiosResponse<Device>> =>
   api.put<Device>(`/devices/${id}/block`);
@@ -604,8 +626,13 @@ export const deleteDevice = (id: string): Promise<AxiosResponse<{ status: string
 export const getDeletedDevices = (): Promise<AxiosResponse<Device[]>> =>
   api.get<Device[]>('/devices/history');
 
-export const updateDevicePolicy = (id: string, policy_id: string | null): Promise<AxiosResponse<Device>> =>
-  api.put<Device>(`/devices/${id}/policy`, { policy_id });
+export const updateDevicePolicy = (
+  id: string,
+  policy_id: string | null,
+  team_id?: string | null,
+  auto_assign_team = true
+): Promise<AxiosResponse<Device>> =>
+  api.put<Device>(`/devices/${id}/policy`, { policy_id, team_id, auto_assign_team });
 
 // ─────────────────────────────────────────────
 // Policies APIs
@@ -785,6 +812,51 @@ export const getDeviceInputActivity = (
     if (dateRange.endDate) params.set('end_date', dateRange.endDate);
   }
   return api.get<DeviceInputActivityResponse>(`/devices/${id}/input-activity?${params}`);
+};
+
+export interface DeviceHeartbeatRecord {
+  id: number;
+  timestamp: string;
+  cpu_usage?: number | null;
+  ram_usage?: number | null;
+  disk_usage?: number | null;
+  active_user?: string | null;
+  network_ip?: string | null;
+}
+
+export interface DeviceHeartbeatsSummary {
+  total_heartbeats: number;
+  first_on?: string | null;
+  last_seen?: string | null;
+  first_on_time?: string | null;
+  last_seen_time?: string | null;
+  total_on_seconds: number;
+  total_off_seconds: number;
+  sessions: DevicePowerSession[];
+}
+
+export interface DeviceHeartbeatsResponse {
+  summary: DeviceHeartbeatsSummary;
+  today_summary: DeviceHeartbeatsSummary;
+  recent: DeviceHeartbeatRecord[];
+}
+
+export const getDeviceHeartbeats = (
+  id: string,
+  hours = 24,
+  dateRange?: DateRange,
+  limit = 200
+): Promise<AxiosResponse<DeviceHeartbeatsResponse>> => {
+  const params = new URLSearchParams({
+    hours: String(hours),
+    limit: String(limit),
+    tz_offset_minutes: String(-new Date().getTimezoneOffset()),
+  });
+  if (dateRange?.startDate) {
+    params.set('start_date', dateRange.startDate);
+    if (dateRange.endDate) params.set('end_date', dateRange.endDate);
+  }
+  return api.get<DeviceHeartbeatsResponse>(`/devices/${id}/heartbeats?${params}`);
 };
 
 export const getDeviceAlerts = (id: string, limit = 50): Promise<AxiosResponse<AlertItem[]>> =>

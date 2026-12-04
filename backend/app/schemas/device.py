@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field, model_validator
 from uuid import UUID
 from datetime import datetime, timezone, timedelta
-from typing import Optional
+from typing import Optional, List
 
 class DeviceRegister(BaseModel):
     hostname: str
@@ -15,9 +15,19 @@ class DeviceRegister(BaseModel):
 
 class DeviceApprove(BaseModel):
     policy_id: Optional[UUID] = None
+    team_id: Optional[UUID] = None
+    auto_assign_team: bool = True
+
+class DeviceBulkApprove(BaseModel):
+    device_ids: List[UUID] = Field(..., min_length=1)
+    policy_id: Optional[UUID] = None
+    team_id: Optional[UUID] = None
+    auto_assign_team: bool = True
 
 class DevicePolicyAssign(BaseModel):
     policy_id: Optional[UUID] = None
+    team_id: Optional[UUID] = None
+    auto_assign_team: bool = True
 
 class DeviceAssignTeam(BaseModel):
     team_id: Optional[UUID] = None

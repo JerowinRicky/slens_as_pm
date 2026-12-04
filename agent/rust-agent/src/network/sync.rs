@@ -23,33 +23,32 @@ pub async fn start_sync_worker(api_client: ApiClient, cache: SqliteCache, interv
                     continue;
                 }
 
-                // Group logs by type to batch upload
-                let mut grouped_logs: HashMap<String, Vec<Value>> = HashMap::new();
-                let mut log_ids = Vec::new();
+                // Group logs by type to isolate batch uploads and cache cleanup per log_type
+                let mut grouped_logs: HashMap<String, Vec<(i64, Value)>> = HashMap::new();
 
                 for log in logs {
                     if let Ok(json_val) = serde_json::from_str::<Value>(&log.payload) {
-                        grouped_logs.entry(log.log_type).or_insert_with(Vec::new).push(json_val);
-                        log_ids.push(log.id);
+                        grouped_logs
+                            .entry(log.log_type)
+                            .or_insert_with(Vec::new)
+                            .push((log.id, json_val));
                     }
                 }
 
-                // Sync each group
-                let mut all_success = true;
-                for (log_type, batch) in grouped_logs {
-                    if let Err(e) = api_client.upload_logs(&log_type, batch).await {
-                        eprintln!("Failed to upload batch logs of type {}: {}", log_type, e);
-                        all_success = false;
-                        break; // Stop sync flow this interval
-                    }
-                }
-
-                // If uploads completed, purge log cache registry
-                if all_success {
-                    if let Err(e) = cache.delete_logs(&log_ids) {
-                        eprintln!("Failed to purge logs from SQLite local cache: {}", e);
-                    } else {
-                        println!("Successfully synced {} cached logs to the server", log_ids.len());
+                // Sync each group independently so one failing type never blocks other log types
+                for (log_type, items) in grouped_logs {
+                    let (type_ids, batch): (Vec<i64>, Vec<Value>) = items.into_iter().unzip();
+                    match api_client.upload_logs(&log_type, batch).await {
+                        Ok(_) => {
+                            if let Err(e) = cache.delete_logs(&type_ids) {
+                                eprintln!("Failed to purge {} logs from SQLite local cache: {}", log_type, e);
+                            } else {
+                                println!("Successfully synced {} {} logs to the server", type_ids.len(), log_type);
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to upload batch logs of type {}: {}", log_type, e);
+                        }
                     }
                 }
             }

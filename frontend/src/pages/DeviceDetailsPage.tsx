@@ -10,17 +10,18 @@ import {
 import {
   Refresh, ArrowBack, CheckCircle, Block,
   TrendingUp, Person, Computer, AccessTime, Close, ZoomIn,
-  Download, CameraAlt, Language, Assessment
+  Download, CameraAlt, Language, Assessment, Timeline
 } from '@mui/icons-material';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as ChartTooltip
 } from 'recharts';
 import {
   getDevice, getDeviceTopApps, getDeviceTopSites, getDeviceRecentApps,
-  getDeviceRecentSites, getDeviceAlerts, getDeviceInputActivity, approveDevice, blockDevice,
+  getDeviceRecentSites, getDeviceAlerts, getDeviceInputActivity, getDeviceHeartbeats,
+  approveDevice, blockDevice,
   resolveAlert, getPolicies, getErrorMessage, isDeviceOnline, type Device, type Policy,
   type TopApp, type TopSite, type DeviceAppLog, type DeviceBrowserLog,
-  type AlertItem, type DateRange, type DeviceInputActivityResponse
+  type AlertItem, type DateRange, type DeviceInputActivityResponse, type DeviceHeartbeatsResponse
 } from '../services/empApi';
 import { StatCardSkeleton, ChartCardSkeleton, TableRowsSkeleton } from '../components/Skeletons';
 
@@ -77,6 +78,7 @@ export default function DeviceDetailsPage() {
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [screenshots, setScreenshots] = useState<ScreenshotItem[]>([]);
   const [inputActivity, setInputActivity] = useState<DeviceInputActivityResponse | null>(null);
+  const [heartbeats, setHeartbeats] = useState<DeviceHeartbeatsResponse | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -108,7 +110,8 @@ export default function DeviceDetailsPage() {
         recentAppsRes,
         recentSitesRes,
         alertsRes,
-        inputRes
+        inputRes,
+        heartbeatsRes
       ] = await Promise.allSettled([
         getDevice(deviceId),
         getPolicies(),
@@ -117,7 +120,8 @@ export default function DeviceDetailsPage() {
         getDeviceRecentApps(deviceId, 50),
         getDeviceRecentSites(deviceId, 50),
         getDeviceAlerts(deviceId, 50),
-        getDeviceInputActivity(deviceId, hours, dateRange)
+        getDeviceInputActivity(deviceId, hours, dateRange),
+        getDeviceHeartbeats(deviceId, hours, dateRange)
       ]);
 
       if (devRes.status === 'fulfilled') setDevice(devRes.value.data);
@@ -128,6 +132,7 @@ export default function DeviceDetailsPage() {
       if (recentSitesRes.status === 'fulfilled') setRecentSites(recentSitesRes.value.data);
       if (alertsRes.status === 'fulfilled') setAlerts(alertsRes.value.data);
       if (inputRes.status === 'fulfilled') setInputActivity(inputRes.value.data);
+      if (heartbeatsRes.status === 'fulfilled') setHeartbeats(heartbeatsRes.value.data);
 
       // Fetch screenshots
       const token = getToken();
@@ -476,10 +481,11 @@ export default function DeviceDetailsPage() {
           <Tab icon={<CameraAlt sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Screenshots (${screenshots.length})`} />
           <Tab icon={<TrendingUp sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Alerts (${alerts.length})`} />
           <Tab icon={<AccessTime sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label="Input Activity" />
+          <Tab icon={<Timeline sx={{ fontSize: 16, mr: 0.5 }} />} iconPosition="start" label={`Heartbeats (${heartbeats?.today_summary?.total_heartbeats ?? 0})`} />
         </Tabs>
 
-        {/* Timeframe filter for charts (visible on Apps/Sites/Input Activity tabs) */}
-        {(activeTab === 0 || activeTab === 1 || activeTab === 4) && (
+        {/* Timeframe filter for charts (visible on Apps/Sites/Input Activity/Heartbeats tabs) */}
+        {(activeTab === 0 || activeTab === 1 || activeTab === 4 || activeTab === 5) && (
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, mt: { xs: 1, sm: 0 }, flexWrap: 'wrap' }}>
             <FormControl size="small" sx={{ minWidth: 110 }}>
               <InputLabel>Timeframe</InputLabel>
@@ -1016,6 +1022,174 @@ export default function DeviceDetailsPage() {
           </Grid>
         </Box>
       )}
+
+      {activeTab === 5 && (() => {
+        const todaySum = heartbeats?.today_summary;
+        const rangeSum = heartbeats?.summary;
+        const recentHbs = heartbeats?.recent ?? [];
+        const fmtHbTime = (iso?: string | null, fallback?: string | null) => {
+          if (iso) {
+            const d = new Date(iso);
+            if (!Number.isNaN(d.getTime())) {
+              return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            }
+          }
+          return fallback || 'N/A';
+        };
+
+        return (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+            {/* Today & Selected Range Summary Cards */}
+            <Grid container spacing={1.5}>
+              {[
+                { label: "Today's Heartbeats", value: (todaySum?.total_heartbeats ?? 0).toLocaleString(), color: '#2563EB' },
+                { label: 'First Heartbeat Today', value: fmtHbTime(todaySum?.first_on_time, todaySum?.first_on), color: '#10B981' },
+                { label: 'Last Heartbeat Today', value: fmtHbTime(todaySum?.last_seen_time, todaySum?.last_seen), color: '#0F172A' },
+                { label: 'Total Machine ON (Range)', value: formatDuration(rangeSum?.total_on_seconds ?? 0), color: '#10B981' },
+                { label: 'Standby / OFF (Range)', value: formatDuration(rangeSum?.total_off_seconds ?? 0), color: '#64748B' },
+              ].map((kpi) => (
+                <Grid size={{ xs: 6, sm: 4, md: 2.4 }} key={kpi.label}>
+                  <Card>
+                    <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, display: 'block' }}>
+                        {kpi.label}
+                      </Typography>
+                      <Typography variant="h6" sx={{ fontWeight: 800, color: kpi.color, mt: 0.25 }}>
+                        {kpi.value}
+                      </Typography>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              ))}
+            </Grid>
+
+            {/* ON/OFF Timeline Strip for Selected Range */}
+            <Card>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.25, color: 'text.secondary' }}>
+                  Power & Heartbeat Sessions ({rangeSum?.total_heartbeats ?? 0} heartbeats in selected range)
+                </Typography>
+                {!rangeSum?.sessions?.length ? (
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: 'center' }}>
+                    No heartbeats recorded in this timeframe.
+                  </Typography>
+                ) : (
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        height: 22,
+                        width: '100%',
+                        borderRadius: 1,
+                        overflow: 'hidden',
+                        bgcolor: '#E2E8F0',
+                        border: '1px solid rgba(0,0,0,0.06)',
+                      }}
+                    >
+                      {rangeSum.sessions.map((s, idx) => {
+                        const isOnline = s.status === 'ON';
+                        const startTime = fmtHbTime(s.start_time, s.start);
+                        const endTime = fmtHbTime(s.end_time, s.end);
+                        return (
+                          <Tooltip
+                            key={idx}
+                            title={`${isOnline ? 'Machine ON' : 'Machine OFF'}: ${startTime} - ${endTime} (${formatDuration(s.duration_seconds)})`}
+                            arrow
+                          >
+                            <Box
+                              sx={{
+                                flex: Math.max(1, s.duration_seconds),
+                                bgcolor: isOnline ? '#10B981' : '#94A3B8',
+                                borderRight: idx < rangeSum.sessions.length - 1 ? '1px solid rgba(255,255,255,0.4)' : 'none',
+                              }}
+                            />
+                          </Tooltip>
+                        );
+                      })}
+                    </Box>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
+                      {rangeSum.sessions.map((s, idx) => {
+                        const isOnline = s.status === 'ON';
+                        const startTime = fmtHbTime(s.start_time, s.start);
+                        const endTime = fmtHbTime(s.end_time, s.end);
+                        return (
+                          <Chip
+                            key={idx}
+                            size="small"
+                            variant="outlined"
+                            label={`${isOnline ? 'ON' : 'OFF'}: ${startTime} – ${endTime} (${formatDuration(s.duration_seconds)})`}
+                            sx={{
+                              height: 22,
+                              fontSize: '0.65rem',
+                              borderColor: isOnline ? 'rgba(16, 185, 129, 0.35)' : 'rgba(148, 163, 184, 0.35)',
+                              bgcolor: isOnline ? 'rgba(16, 185, 129, 0.05)' : 'rgba(148, 163, 184, 0.05)',
+                            }}
+                          />
+                        );
+                      })}
+                    </Box>
+                  </Box>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Recent Heartbeats Table */}
+            <Card>
+              <CardContent sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: 'text.secondary' }}>
+                  Recent Heartbeats
+                </Typography>
+                <TableContainer sx={{ maxHeight: 360, overflowY: 'auto' }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Timestamp</TableCell>
+                        <TableCell>Active User</TableCell>
+                        <TableCell align="right">CPU %</TableCell>
+                        <TableCell align="right">RAM %</TableCell>
+                        <TableCell align="right">Disk %</TableCell>
+                        <TableCell>Network IP</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {recentHbs.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} align="center" sx={{ py: 5 }}>
+                            No heartbeat records found for this range.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        recentHbs.map((hb) => (
+                          <TableRow key={hb.id} hover>
+                            <TableCell sx={{ fontSize: '0.75rem' }}>
+                              {new Date(hb.timestamp).toLocaleString()}
+                            </TableCell>
+                            <TableCell sx={{ fontWeight: 600 }}>
+                              {hb.active_user || 'N/A'}
+                            </TableCell>
+                            <TableCell align="right">
+                              {hb.cpu_usage != null ? `${hb.cpu_usage.toFixed(1)}%` : 'N/A'}
+                            </TableCell>
+                            <TableCell align="right">
+                              {hb.ram_usage != null ? `${hb.ram_usage.toFixed(1)}%` : 'N/A'}
+                            </TableCell>
+                            <TableCell align="right">
+                              {hb.disk_usage != null ? `${hb.disk_usage.toFixed(1)}%` : 'N/A'}
+                            </TableCell>
+                            <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
+                              {hb.network_ip || 'N/A'}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          </Box>
+        );
+      })()}
 
       {/* Approval Dialog */}
       <Dialog open={approvalDialogOpen} onClose={() => setApprovalDialogOpen(false)} maxWidth="sm" fullWidth>

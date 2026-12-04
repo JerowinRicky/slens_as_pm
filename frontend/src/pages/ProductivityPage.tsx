@@ -4,13 +4,13 @@ import {
   FormControl, InputLabel, Select, MenuItem, TextField,
   Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Tabs, Tab, LinearProgress, Avatar,
-  InputAdornment, Tooltip, IconButton
+  InputAdornment, Tooltip
 } from '@mui/material';
 import {
   TrendingUp, Refresh, Download, AccessTime, CheckCircle,
   Block, Devices, Group, Apps, Language, HourglassEmpty,
   Search, CalendarToday, Timeline, PieChart as PieChartIcon,
-  FiberManualRecord, PowerSettingsNew, Laptop, Circle, Keyboard
+  PowerSettingsNew, Laptop, Circle, Keyboard
 } from '@mui/icons-material';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip,
@@ -930,7 +930,21 @@ export default function ProductivityPage() {
             </Box>
 
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              {data.device_power_sessions.map((dev) => (
+              {data.device_power_sessions.map((dev) => {
+                const isDeviceCurrentlyOnline = dev.is_currently_online ?? dev.current_status === 'Online';
+                const formatTime = (iso?: string | null, fallback?: string | null) => {
+                  if (iso) {
+                    const parsed = new Date(iso);
+                    if (!Number.isNaN(parsed.getTime())) {
+                      return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    }
+                  }
+                  return fallback || 'N/A';
+                };
+                const firstOnDisplay = formatTime(dev.first_on_time, dev.first_on);
+                const lastSeenDisplay = formatTime(dev.last_seen_time, dev.last_seen);
+
+                return (
                 <Box
                   key={dev.device_id}
                   sx={{
@@ -953,16 +967,16 @@ export default function ProductivityPage() {
                         </Typography>
                       )}
                       <Chip
-                        icon={<Circle sx={{ fontSize: '8px !important', color: dev.is_currently_online ? '#10B981' : '#94A3B8' }} />}
-                        label={dev.is_currently_online ? 'ONLINE' : 'OFFLINE'}
+                        icon={<Circle sx={{ fontSize: '8px !important', color: isDeviceCurrentlyOnline ? '#10B981' : '#94A3B8' }} />}
+                        label={isDeviceCurrentlyOnline ? 'ONLINE' : 'OFFLINE'}
                         size="small"
                         sx={{
                           height: 18,
                           fontSize: '0.6rem',
                           fontWeight: 700,
-                          bgcolor: dev.is_currently_online ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.15)',
-                          color: dev.is_currently_online ? '#059669' : '#64748B',
-                          border: `1px solid ${dev.is_currently_online ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.3)'}`
+                          bgcolor: isDeviceCurrentlyOnline ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.15)',
+                          color: isDeviceCurrentlyOnline ? '#059669' : '#64748B',
+                          border: `1px solid ${isDeviceCurrentlyOnline ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.3)'}`
                         }}
                       />
                     </Box>
@@ -974,7 +988,7 @@ export default function ProductivityPage() {
                           First Boot / ON Today
                         </Typography>
                         <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#2563EB' }}>
-                          {dev.first_on_time ? new Date(dev.first_on_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'}
+                          {firstOnDisplay}
                         </Typography>
                       </Box>
                       <Box sx={{ width: '1px', height: 20, bgcolor: '#E2E8F0' }} />
@@ -983,7 +997,7 @@ export default function ProductivityPage() {
                           Last Heartbeat
                         </Typography>
                         <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#0F172A' }}>
-                          {dev.last_seen_time ? new Date(dev.last_seen_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'}
+                          {lastSeenDisplay}
                         </Typography>
                       </Box>
                       <Box sx={{ width: '1px', height: 20, bgcolor: '#E2E8F0' }} />
@@ -1027,8 +1041,8 @@ export default function ProductivityPage() {
                         {dev.sessions.map((s, idx) => {
                           const isOnline = s.status === 'ON';
                           const flexVal = Math.max(1, s.duration_seconds);
-                          const startTime = new Date(s.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                          const endTime = new Date(s.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                          const startTime = formatTime(s.start_time, s.start);
+                          const endTime = formatTime(s.end_time, s.end);
                           const tooltipTitle = `${isOnline ? '🟢 Machine ON' : '⚪ Machine OFF'}: ${startTime} - ${endTime} (${fmtDuration(s.duration_seconds)})`;
 
                           return (
@@ -1061,8 +1075,8 @@ export default function ProductivityPage() {
                       </Typography>
                       {dev.sessions.map((s, idx) => {
                         const isOnline = s.status === 'ON';
-                        const startTime = new Date(s.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                        const endTime = new Date(s.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                        const startTime = formatTime(s.start_time, s.start);
+                        const endTime = formatTime(s.end_time, s.end);
                         return (
                           <Chip
                             key={idx}
@@ -1088,7 +1102,8 @@ export default function ProductivityPage() {
                     </Box>
                   )}
                 </Box>
-              ))}
+                );
+              })}
             </Box>
           </CardContent>
         </Card>
