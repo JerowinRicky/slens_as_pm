@@ -12,10 +12,10 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
 import {
-  getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail, pushAgentUpdate,
+  getOrganizations, getEnrollmentToken, packageAgent, sendAgentMail, pushAgentUpdate, getAgentUpdateStatus,
   getOrgUsers, getAgentBuildHistory, getLatestAgentBuild, getAgentBuildConfig,
   getAgentDeviceLimit, updateAgentDeviceLimit, getErrorMessage,
-  type Organization, type UserAccount, type AgentBuildResult
+  type Organization, type UserAccount, type AgentBuildResult, type AgentUpdateStatusItem
 } from '../services/empApi';
 import { FormFieldSkeleton } from '../components/Skeletons';
 
@@ -62,6 +62,7 @@ export default function AgentConfigPage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [buildHistory, setBuildHistory] = useState<AgentBuildResult[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [buildComments, setBuildComments] = useState('');
 
   // Email dialog state
   const [mailDialogOpen, setMailDialogOpen] = useState(false);
@@ -299,9 +300,11 @@ export default function AgentConfigPage() {
         ...(isSuperAdmin ? { max_devices: parsedMaxDevices } : {}),
         compile_binary: compileBinary,
         build_mode: buildMode,
+        comments: buildComments.trim() || undefined,
       });
 
       setBuildResult(res.data);
+      setBuildComments('');
       if (res.data.config_summary?.backend_url) {
         setBackendUrl(res.data.config_summary.backend_url);
       }
@@ -377,13 +380,31 @@ export default function AgentConfigPage() {
 
   const [pushingUpdate, setPushingUpdate] = useState(false);
   const [pushUpdateMsg, setPushUpdateMsg] = useState<string>('');
+  const [updateStatuses, setUpdateStatuses] = useState<AgentUpdateStatusItem[]>([]);
 
   const handlePushUpdate = async () => {
     setPushingUpdate(true);
     setPushUpdateMsg('');
+    setUpdateStatuses([]);
     try {
       const res = await pushAgentUpdate();
       setPushUpdateMsg(res.data.message || `Update sent to ${res.data.notified_count} online device(s).`);
+      if (res.data.notified_count > 0) {
+        const pollStatus = async (attemptsLeft: number) => {
+          try {
+            const stRes = await getAgentUpdateStatus();
+            const items = stRes.data.items || [];
+            setUpdateStatuses(items);
+            const allDone = items.length > 0 && items.every((i) => i.status === 'completed' || i.status === 'failed');
+            if (!allDone && attemptsLeft > 0) {
+              setTimeout(() => pollStatus(attemptsLeft - 1), 2000);
+            }
+          } catch {
+            // ignore transient polling error
+          }
+        };
+        setTimeout(() => pollStatus(15), 1000);
+      }
     } catch (err) {
       setPushUpdateMsg(getErrorMessage(err));
     } finally {
@@ -828,6 +849,17 @@ export default function AgentConfigPage() {
                 </Box>
               )}
 
+              <TextField
+                fullWidth
+                size="small"
+                label="Build Comments"
+                placeholder="e.g. Fixed idle grace period & Windows updater"
+                value={buildComments}
+                onChange={(e) => setBuildComments(e.target.value)}
+                disabled={building}
+                sx={{ mb: 2 }}
+              />
+
               <Button
                 variant="contained"
                 fullWidth
@@ -939,6 +971,30 @@ export default function AgentConfigPage() {
                       <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center', fontSize: '0.75rem' }}>
                         {pushUpdateMsg}
                       </Typography>
+                    )}
+
+                    {updateStatuses.length > 0 && (
+                      <Box sx={{ mt: 0.5, p: 1, borderRadius: 1.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                        {updateStatuses.map((u) => (
+                          <Box key={u.device_id} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                            <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                              {u.device_name}
+                            </Typography>
+                            <Chip
+                              label={u.status.toUpperCase()}
+                              size="small"
+                              color={
+                                u.status === 'completed'
+                                  ? 'success'
+                                  : u.status === 'failed'
+                                  ? 'error'
+                                  : 'info'
+                              }
+                              sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }}
+                            />
+                          </Box>
+                        ))}
+                      </Box>
                     )}
                   </Box>
                 </Box>
@@ -1148,6 +1204,7 @@ export default function AgentConfigPage() {
                     <TableCell sx={{ fontWeight: 700 }}>Organization</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Package / Size</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Install Quota</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Comments</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Target Server</TableCell>
                     <TableCell sx={{ fontWeight: 700, textAlign: 'center' }}>Actions</TableCell>
                   </TableRow>
@@ -1190,6 +1247,11 @@ export default function AgentConfigPage() {
                           variant="outlined"
                           sx={{ fontSize: '0.72rem', fontWeight: 600 }}
                         />
+                      </TableCell>
+                      <TableCell sx={{ maxWidth: 220 }}>
+                        <Typography variant="body2" color={b.comments ? 'text.primary' : 'text.secondary'} sx={{ fontSize: '0.78rem', wordBreak: 'break-word' }}>
+                          {b.comments || '—'}
+                        </Typography>
                       </TableCell>
                       <TableCell>
                         <Typography variant="caption" sx={{ fontFamily: 'monospace', display: 'block' }}>

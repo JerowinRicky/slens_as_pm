@@ -140,29 +140,40 @@ class TrackingService:
         self.device_repo = DeviceRepository(db)
 
     def _sanitize_activity_segments(self, logs: List[dict]) -> List[dict]:
-        """Drop future-dated clock-jump entries and cap impossible segment durations."""
+        """Re-anchor skewed client clock entries to server UTC time and cap impossible segment durations."""
         now_utc = datetime.now(timezone.utc)
         max_allowed_time = now_utc + MAX_CLOCK_SKEW
+        min_allowed_time = now_utc - timedelta(days=1)
         sanitized: List[dict] = []
         for log in logs:
             dur = int(log.get("duration_seconds") or 0)
             if dur <= 0:
                 continue
-            start_t = log.get("start_time")
-            end_t = log.get("end_time")
-            if isinstance(start_t, datetime):
-                st_utc = start_t if start_t.tzinfo else start_t.replace(tzinfo=timezone.utc)
-                if st_utc > max_allowed_time:
-                    continue
-            if isinstance(end_t, datetime):
-                et_utc = end_t if end_t.tzinfo else end_t.replace(tzinfo=timezone.utc)
-                if et_utc > max_allowed_time:
-                    continue
             if dur > MAX_SEGMENT_DURATION_SECONDS:
                 dur = MAX_SEGMENT_DURATION_SECONDS
                 log["duration_seconds"] = dur
-                if isinstance(start_t, datetime):
-                    log["end_time"] = start_t + timedelta(seconds=dur)
+
+            start_t = log.get("start_time")
+            end_t = log.get("end_time")
+            st_utc = (
+                (start_t if start_t.tzinfo else start_t.replace(tzinfo=timezone.utc))
+                if isinstance(start_t, datetime)
+                else None
+            )
+            et_utc = (
+                (end_t if end_t.tzinfo else end_t.replace(tzinfo=timezone.utc))
+                if isinstance(end_t, datetime)
+                else None
+            )
+
+            if (
+                (st_utc is not None and (st_utc > max_allowed_time or st_utc < min_allowed_time))
+                or (et_utc is not None and (et_utc > max_allowed_time or et_utc < min_allowed_time))
+            ):
+                log["end_time"] = now_utc
+                log["start_time"] = now_utc - timedelta(seconds=dur)
+            elif isinstance(start_t, datetime) and dur == MAX_SEGMENT_DURATION_SECONDS:
+                log["end_time"] = start_t + timedelta(seconds=dur)
             sanitized.append(log)
         return sanitized
 
@@ -323,6 +334,11 @@ class TrackingService:
         captured_at: datetime,
         file: UploadFile
     ) -> Screenshot:
+        now_utc = datetime.now(timezone.utc)
+        cap_utc = captured_at if captured_at.tzinfo else captured_at.replace(tzinfo=timezone.utc)
+        if abs((cap_utc - now_utc).total_seconds()) > MAX_CLOCK_SKEW.total_seconds():
+            captured_at = now_utc
+
         # Determine path: storage/screenshots/{device_id}/{date}/
         date_str = captured_at.strftime("%Y-%m-%d")
         dir_path = os.path.join(settings.STORAGE_PATH, "screenshots", str(device_id), date_str)

@@ -97,6 +97,7 @@ class AgentBuildRequest(BaseModel):
     max_devices: Optional[int] = Field(default=None, ge=1)
     compile_binary: bool = False
     build_mode: str = "debug"  # 'debug' or 'release'
+    comments: Optional[str] = None
 
 
 class AgentBuildResponse(BaseModel):
@@ -111,6 +112,7 @@ class AgentBuildResponse(BaseModel):
     config_summary: dict
     max_devices: Optional[int] = None
     enrolled_devices: int = 0
+    comments: Optional[str] = None
     was_compiled: bool = False
     build_log: Optional[str] = None
 
@@ -469,12 +471,14 @@ UNINSTALLATION INSTRUCTIONS:
             pass
 
     # Save metadata
+    clean_comments = (payload.comments or "").strip() or None
     meta = {
         "build_id": build_id,
         "organization_id": str(target_org_id),
         "organization_name": org.name,
         "filename": zip_filename,
         "max_devices": effective_max_devices,
+        "comments": clean_comments,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "config": agent_config,
     }
@@ -487,6 +491,7 @@ UNINSTALLATION INSTRUCTIONS:
             id=build_uuid,
             organization_id=target_org_id,
             max_devices=effective_max_devices,
+            comments=clean_comments,
             created_by=current_user.id,
         )
     )
@@ -569,6 +574,7 @@ UNINSTALLATION INSTRUCTIONS:
         created_at=meta["created_at"],
         max_devices=effective_max_devices,
         enrolled_devices=0,
+        comments=clean_comments,
         config_summary={
             "backend_url": clean_backend_url,
             "enrollment_token_preview": f"{enrollment_token[:16]}...{enrollment_token[-10:]}",
@@ -742,6 +748,7 @@ async def list_agent_build_history(
     builds = []
 
     build_limit_map: dict[str, Optional[int]] = {}
+    build_comment_map: dict[str, Optional[str]] = {}
     build_rows = (
         await db.execute(
             select(AgentBuild).where(AgentBuild.organization_id == target_org_id)
@@ -749,6 +756,7 @@ async def list_agent_build_history(
     ).scalars().all()
     for row in build_rows:
         build_limit_map[str(row.id)] = row.max_devices
+        build_comment_map[str(row.id)] = row.comments
 
     enrolled_count_map: dict[str, int] = {}
     counts_res = await db.execute(
@@ -811,6 +819,7 @@ async def list_agent_build_history(
                 created_at=meta.get("created_at", datetime.now(timezone.utc).isoformat()),
                 max_devices=max_devs,
                 enrolled_devices=enrolled_devs,
+                comments=build_comment_map.get(build_id) or meta.get("comments"),
                 config_summary={
                     "backend_url": cfg.get("backend_url", ""),
                     "enrollment_token_preview": token_preview,
@@ -1165,3 +1174,36 @@ async def push_agent_update(
         "sha256": sha256_hex,
         "message": f"Update command sent to {notified} online device(s).",
     }
+
+
+@router.get("/update-status")
+async def get_agent_update_status(
+    current_user: User = Depends(_admin_or_above),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns live update status for devices in the caller's organization."""
+    from app.websocket.live_manager import live_manager
+
+    dev_res = await db.execute(
+        select(Device.id, Device.hostname, Device.custom_user_name).where(
+            Device.organization_id == current_user.organization_id,
+            Device.status == "Approved",
+        )
+    )
+    rows = dev_res.all()
+    dev_map = {
+        str(r[0]): (r[2] or r[1])
+        for r in rows
+    }
+    statuses = await live_manager.get_update_statuses(list(dev_map.keys()))
+    items = [
+        {
+            "device_id": did,
+            "device_name": dev_map.get(did, did),
+            "status": info.get("status", "unknown"),
+            "message": info.get("message", ""),
+            "updated_at": info.get("updated_at"),
+        }
+        for did, info in statuses.items()
+    ]
+    return {"items": items}

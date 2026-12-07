@@ -17,13 +17,23 @@ class LiveStreamManager:
         self._agents: Dict[str, WebSocket] = {}
         # device_id (str) -> set of viewer WebSockets
         self._viewers: Dict[str, Set[WebSocket]] = {}
+        # device_id (str) -> {"status": str, "message": str, "updated_at": str}
+        self._update_statuses: Dict[str, dict] = {}
         # lock for thread-safe state modification
         self._lock = asyncio.Lock()
 
     async def register_agent(self, device_id: str, websocket: WebSocket):
+        from datetime import datetime, timezone
         await websocket.accept()
         async with self._lock:
             self._agents[device_id] = websocket
+            # If this agent just restarted from an update, mark update as completed
+            if self._update_statuses.get(device_id, {}).get("status") in ("sent", "downloading", "installing"):
+                self._update_statuses[device_id] = {
+                    "status": "completed",
+                    "message": "Agent updated and reconnected.",
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                }
             # If viewers are already waiting for this device, immediately request stream
             has_viewers = len(self._viewers.get(device_id, set())) > 0
         
@@ -31,8 +41,26 @@ class LiveStreamManager:
         if has_viewers:
             await self._notify_agent(device_id, {"command": "START_STREAM", "fps": 30, "quality": 55})
 
+    async def set_update_status(self, device_id: str, status: str, message: str = "") -> None:
+        from datetime import datetime, timezone
+        async with self._lock:
+            self._update_statuses[device_id] = {
+                "status": status,
+                "message": message,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+
+    async def get_update_statuses(self, device_ids: list[str]) -> Dict[str, dict]:
+        async with self._lock:
+            return {
+                did: self._update_statuses[did]
+                for did in device_ids
+                if did in self._update_statuses
+            }
+
     async def broadcast_agent_command(self, device_ids: list[str], payload: dict) -> int:
         """Send a JSON command to all specified devices currently connected on the live WebSocket."""
+        from datetime import datetime, timezone
         msg = json.dumps(payload)
         async with self._lock:
             targets = [
@@ -41,12 +69,27 @@ class LiveStreamManager:
                 if did in self._agents
             ]
         sent = 0
+        is_update = payload.get("command") == "UPDATE_AGENT"
         for did, ws in targets:
             try:
                 await ws.send_text(msg)
                 sent += 1
+                if is_update:
+                    async with self._lock:
+                        self._update_statuses[did] = {
+                            "status": "sent",
+                            "message": "Update command delivered to agent.",
+                            "updated_at": datetime.now(timezone.utc).isoformat(),
+                        }
             except Exception as e:
                 logger.warning(f"Failed to send command to agent {did}: {e}")
+                if is_update:
+                    async with self._lock:
+                        self._update_statuses[did] = {
+                            "status": "failed",
+                            "message": f"Failed to send command: {e}",
+                            "updated_at": datetime.now(timezone.utc).isoformat(),
+                        }
         return sent
 
     async def unregister_agent(self, device_id: str, websocket: WebSocket):

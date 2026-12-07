@@ -759,6 +759,18 @@ async def get_detailed_productivity_analytics(
 
     recent_apps = []
 
+    def _add_to_hourly_buckets(start_time: Optional[datetime], duration_seconds: int, bucket_key: str) -> None:
+        if not start_time or duration_seconds <= 0:
+            return
+        cur = start_time + tz_delta
+        remaining = duration_seconds
+        while remaining > 0:
+            next_hour = (cur + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+            secs_in_hour = min(remaining, max(1, int((next_hour - cur).total_seconds())))
+            hourly_buckets[cur.hour][bucket_key] += secs_in_hour
+            remaining -= secs_in_hour
+            cur = next_hour
+
     for log in app_logs:
         dur = int(log.duration_seconds or 0)
         app_name = log.app_name or "Unknown Application"
@@ -766,28 +778,27 @@ async def get_detailed_productivity_analytics(
         if target_filter and status_val != target_filter:
             continue
         cat = log.category or "General"
-        hour = (log.start_time + tz_delta).hour if log.start_time else 0
         user_id = log.user_identity or "User"
         unique_users.add(user_id)
 
         if status_val == "Productive":
             prod_sec += dur
-            hourly_buckets[hour]["productive_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "productive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["productive_seconds"] += dur
         elif status_val == "Unproductive":
             unprod_sec += dur
-            hourly_buckets[hour]["unproductive_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "unproductive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["unproductive_seconds"] += dur
         elif status_val == "Neutral":
             neut_sec += dur
-            hourly_buckets[hour]["neutral_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "neutral_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["neutral_seconds"] += dur
         else:
             uncat_sec += dur
-            hourly_buckets[hour]["uncategorized_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "uncategorized_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["uncategorized_seconds"] += dur
 
@@ -831,28 +842,27 @@ async def get_detailed_productivity_analytics(
         if target_filter and status_val != target_filter:
             continue
         cat = log.category or "Browsing"
-        hour = (log.start_time + tz_delta).hour if log.start_time else 0
         user_id = log.user_identity or "User"
         unique_users.add(user_id)
 
         if status_val == "Productive":
             prod_sec += dur
-            hourly_buckets[hour]["productive_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "productive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["productive_seconds"] += dur
         elif status_val == "Unproductive":
             unprod_sec += dur
-            hourly_buckets[hour]["unproductive_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "unproductive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["unproductive_seconds"] += dur
         elif status_val == "Neutral":
             neut_sec += dur
-            hourly_buckets[hour]["neutral_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "neutral_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["neutral_seconds"] += dur
         else:
             uncat_sec += dur
-            hourly_buckets[hour]["uncategorized_sec"] += dur
+            _add_to_hourly_buckets(log.start_time, dur, "uncategorized_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["uncategorized_seconds"] += dur
 
@@ -878,8 +888,7 @@ async def get_detailed_productivity_analytics(
     for log in idle_logs:
         dur = int(log.duration_seconds or 0)
         idle_sec += dur
-        hour = (log.start_time + tz_delta).hour if log.start_time else 0
-        hourly_buckets[hour]["idle_sec"] += dur
+        _add_to_hourly_buckets(log.start_time, dur, "idle_sec")
         if log.device_id in dev_metrics:
             dev_metrics[log.device_id]["idle_seconds"] += dur
         if log.user_identity:

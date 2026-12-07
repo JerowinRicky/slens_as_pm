@@ -87,41 +87,54 @@ pub async fn start_event_loop(
         };
 
         // 1. Idle Detection
+        // Confirm idle only after `idle_threshold_seconds` (default 5m).
+        // If confirmed, count idle starting after the 2-minute (120s) grace period
+        // and trim that idle portion from the open active app segment.
+        const IDLE_GRACE_SECS: u64 = 120;
         let current_idle_thresh = idle_threshold_seconds.load(Ordering::Relaxed);
         let idle_sec = get_idle_time_seconds();
         if idle_sec >= current_idle_thresh {
             if !is_idle {
-                // User just went idle (monotonic elapsed avoids clock-change spikes)
+                // User confirmed idle (>= threshold): count idle after 2m grace (or full idle_sec if threshold <= 120s)
+                let counted_idle = if current_idle_thresh > IDLE_GRACE_SECS {
+                    idle_sec.saturating_sub(IDLE_GRACE_SECS)
+                } else {
+                    idle_sec
+                } as i64;
+
                 is_idle = true;
                 idle_mono = Instant::now();
-                idle_offset_secs = idle_sec as i64;
+                idle_offset_secs = counted_idle;
                 
-                // Flush the current active window log segment
+                // Flush the current active window log segment, excluding the counted idle time
                 if let Some(ref win) = current_window {
-                    let duration = window_mono.elapsed().as_secs() as i64;
+                    let raw_duration = window_mono.elapsed().as_secs() as i64;
+                    let duration = (raw_duration - counted_idle).max(0);
                     if duration > 0 {
-                        let start_ts = now - chrono::Duration::seconds(duration);
+                        let end_ts = now - chrono::Duration::seconds(counted_idle);
+                        let start_ts = end_ts - chrono::Duration::seconds(duration);
                         let log = json!({
                             "user_identity": active_user,
                             "app_name": win.process_name,
                             "window_title": win.title,
                             "executable_path": win.exe_path,
                             "start_time": start_ts.to_rfc3339(),
-                            "end_time": now.to_rfc3339(),
+                            "end_time": end_ts.to_rfc3339(),
                             "duration_seconds": duration
                         });
                         let _ = cache.save_log("app", &log.to_string());
                     }
 
-                    let input_dur = input_segment_mono.elapsed().as_secs() as i64;
+                    let input_dur = (input_segment_mono.elapsed().as_secs() as i64 - counted_idle).max(0);
                     if input_dur > 0 && (seg_keystrokes > 0 || seg_mouse_dist > 0 || seg_mouse_clicks > 0 || seg_jiggler_suspected) {
-                        let input_start_ts = now - chrono::Duration::seconds(input_dur);
+                        let input_end_ts = now - chrono::Duration::seconds(counted_idle);
+                        let input_start_ts = input_end_ts - chrono::Duration::seconds(input_dur);
                         let input_log = json!({
                             "user_identity": active_user,
                             "app_name": win.process_name,
                             "window_title": win.title,
                             "start_time": input_start_ts.to_rfc3339(),
-                            "end_time": now.to_rfc3339(),
+                            "end_time": input_end_ts.to_rfc3339(),
                             "duration_seconds": input_dur,
                             "keystroke_count": seg_keystrokes,
                             "active_typing_seconds": seg_typing_secs,
@@ -143,6 +156,22 @@ pub async fn start_event_loop(
                 prev_cursor = None;
                 jiggler_detector.reset();
                 current_window = None;
+            } else if idle_mono.elapsed().as_secs() >= update_interval_seconds.max(30) {
+                // Periodically flush ongoing idle time so dashboard updates live while user is away
+                let duration = (idle_mono.elapsed().as_secs() as i64) + idle_offset_secs;
+                if duration > 0 {
+                    let start_ts = now - chrono::Duration::seconds(duration);
+                    let log = json!({
+                        "user_identity": active_user,
+                        "start_time": start_ts.to_rfc3339(),
+                        "end_time": now.to_rfc3339(),
+                        "duration_seconds": duration,
+                        "reason": "Keyboard/Mouse Inactivity"
+                    });
+                    let _ = cache.save_log("idle", &log.to_string());
+                }
+                idle_mono = Instant::now();
+                idle_offset_secs = 0;
             }
         } else if is_idle {
             // User just came back from idle state

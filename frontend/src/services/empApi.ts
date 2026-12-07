@@ -901,6 +901,7 @@ export interface AgentBuildConfig {
   max_devices?: number | null;
   compile_binary?: boolean;
   build_mode?: 'debug' | 'release';
+  comments?: string;
 }
 
 export interface AgentBuildResult {
@@ -914,6 +915,7 @@ export interface AgentBuildResult {
   created_at: string;
   max_devices?: number | null;
   enrolled_devices?: number;
+  comments?: string | null;
   was_compiled?: boolean;
   build_log?: string | null;
   config_summary: {
@@ -1026,5 +1028,16 @@ export interface PushAgentUpdateResponse {
 
 export const pushAgentUpdate = (): Promise<AxiosResponse<PushAgentUpdateResponse>> =>
   api.post<PushAgentUpdateResponse>('/agent-build/push-update');
+
+export interface AgentUpdateStatusItem {
+  device_id: string;
+  device_name: string;
+  status: 'sent' | 'downloading' | 'installing' | 'completed' | 'failed' | string;
+  message: string;
+  updated_at?: string;
+}
+
+export const getAgentUpdateStatus = (): Promise<AxiosResponse<{ items: AgentUpdateStatusItem[] }>> =>
+  api.get<{ items: AgentUpdateStatusItem[] }>('/agent-build/update-status');
 
 

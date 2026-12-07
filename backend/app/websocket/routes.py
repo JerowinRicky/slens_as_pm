@@ -1,5 +1,6 @@
 """Real-time WebSocket endpoints for dashboard live feed and live screen streaming."""
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
+import json
 import jwt
 import logging
 
@@ -69,8 +70,16 @@ async def agent_live_stream_ws(
             if "bytes" in message and message["bytes"]:
                 await live_manager.relay_frame_from_agent(device_id, message["bytes"])
             elif "text" in message and message["text"]:
-                # Pong or status update from agent
-                pass
+                try:
+                    data = json.loads(message["text"])
+                    if data.get("event") == "update_status":
+                        await live_manager.set_update_status(
+                            device_id,
+                            str(data.get("status", "unknown")),
+                            str(data.get("message", "")),
+                        )
+                except Exception:
+                    pass
     except (WebSocketDisconnect, Exception) as e:
         logger.info(f"Agent websocket closed for device {device_id}: {e}")
     finally:

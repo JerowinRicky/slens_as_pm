@@ -53,6 +53,7 @@ pub async fn start_live_stream_worker(
 
                 // Shared channel for passing frames to write_half (keep buffer small to eliminate latency)
                 let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
+                let (text_tx, mut text_rx) = tokio::sync::mpsc::channel::<String>(8);
 
                 // Spawn task to capture screen frames whenever streaming_active is true
                 let streaming_flag_clone = streaming_active.clone();
@@ -92,13 +93,18 @@ pub async fn start_live_stream_worker(
                     }
                 });
 
-                // Task to send outgoing frames and pings
+                // Task to send outgoing frames, status events, and pings
                 let mut send_task = tokio::spawn(async move {
                     let mut ping_interval = tokio::time::interval(Duration::from_secs(30));
                     loop {
                         tokio::select! {
                             Some(frame) = frame_rx.recv() => {
                                 if write_half.send(Message::Binary(frame)).await.is_err() {
+                                    break;
+                                }
+                            }
+                            Some(txt) = text_rx.recv() => {
+                                if write_half.send(Message::Text(txt)).await.is_err() {
                                     break;
                                 }
                             }
@@ -169,48 +175,121 @@ pub async fn start_live_stream_worker(
                                             info!("Received UPDATE_AGENT command. Downloading from: {}", download_url);
                                             let client_upd = api_client.clone();
                                             let url_owned = download_url.to_string();
+                                            let status_tx = text_tx.clone();
                                             tokio::spawn(async move {
+                                                let _ = status_tx.send(serde_json::json!({
+                                                    "event": "update_status",
+                                                    "status": "downloading",
+                                                    "message": "Downloading new agent binary..."
+                                                }).to_string()).await;
+
                                                 match client_upd.download_binary(&url_owned).await {
                                                     Ok(bytes) if bytes.len() > 100_000 && bytes.starts_with(b"MZ") => {
-                                                        let tmp_path = std::env::temp_dir().join("emp-agent-update.exe");
-                                                        if let Err(e) = std::fs::write(&tmp_path, &bytes) {
-                                                            error!("Failed to write update binary: {}", e);
+                                                        let tmp_dir = std::env::temp_dir();
+                                                        let tmp_exe = tmp_dir.join("emp-agent-update.exe");
+                                                        if let Err(e) = std::fs::write(&tmp_exe, &bytes) {
+                                                            let msg = format!("Failed to write update binary: {}", e);
+                                                            error!("{}", msg);
+                                                            let _ = status_tx.send(serde_json::json!({
+                                                                "event": "update_status",
+                                                                "status": "failed",
+                                                                "message": msg
+                                                            }).to_string()).await;
                                                             return;
                                                         }
-                                                        let current_exe = match std::env::current_exe() {
+
+                                                        let raw_exe = match std::env::current_exe() {
                                                             Ok(p) => p,
                                                             Err(e) => {
-                                                                error!("Failed to resolve current_exe: {}", e);
+                                                                let msg = format!("Failed to resolve current_exe: {}", e);
+                                                                error!("{}", msg);
+                                                                let _ = status_tx.send(serde_json::json!({
+                                                                    "event": "update_status",
+                                                                    "status": "failed",
+                                                                    "message": msg
+                                                                }).to_string()).await;
                                                                 return;
                                                             }
                                                         };
+                                                        let target_exe_str = raw_exe.to_string_lossy();
+                                                        let clean_target = target_exe_str.strip_prefix(r"\\?\").unwrap_or(&target_exe_str).to_string();
+                                                        let tmp_exe_str = tmp_exe.to_string_lossy();
+                                                        let clean_tmp = tmp_exe_str.strip_prefix(r"\\?\").unwrap_or(&tmp_exe_str).to_string();
+
                                                         #[cfg(target_os = "windows")]
                                                         {
                                                             use std::os::windows::process::CommandExt;
                                                             const CREATE_NO_WINDOW: u32 = 0x08000000;
-                                                            let cmd_str = format!(
-                                                                "ping 127.0.0.1 -n 3 > nul & move /Y \"{}\" \"{}\" & start \"\" \"{}\"",
-                                                                tmp_path.display(),
-                                                                current_exe.display(),
-                                                                current_exe.display()
+                                                            let bat_path = tmp_dir.join("emp-agent-updater.bat");
+                                                            let bat_content = format!(
+                                                                "@echo off\r\n\
+                                                                for /L %%i in (1,1,15) do (\r\n\
+                                                                  move /Y \"{}\" \"{}\" >nul 2>&1\r\n\
+                                                                  if not errorlevel 1 goto start_new\r\n\
+                                                                  timeout /t 1 /nobreak >nul\r\n\
+                                                                )\r\n\
+                                                                goto cleanup\r\n\
+                                                                :start_new\r\n\
+                                                                start \"\" \"{}\"\r\n\
+                                                                :cleanup\r\n\
+                                                                del \"%~f0\"\r\n",
+                                                                clean_tmp,
+                                                                clean_target,
+                                                                clean_target
                                                             );
+                                                            if let Err(e) = std::fs::write(&bat_path, bat_content) {
+                                                                let msg = format!("Failed to write updater batch script: {}", e);
+                                                                error!("{}", msg);
+                                                                let _ = status_tx.send(serde_json::json!({
+                                                                    "event": "update_status",
+                                                                    "status": "failed",
+                                                                    "message": msg
+                                                                }).to_string()).await;
+                                                                return;
+                                                            }
+
+                                                            let _ = status_tx.send(serde_json::json!({
+                                                                "event": "update_status",
+                                                                "status": "installing",
+                                                                "message": "Replacing binary and restarting agent..."
+                                                            }).to_string()).await;
+                                                            sleep(Duration::from_millis(300)).await;
+
                                                             if let Err(e) = std::process::Command::new("cmd")
-                                                                .args(["/C", &cmd_str])
+                                                                .args(["/C", &bat_path.to_string_lossy()])
                                                                 .creation_flags(CREATE_NO_WINDOW)
                                                                 .spawn()
                                                             {
-                                                                error!("Failed to spawn updater helper: {}", e);
+                                                                let msg = format!("Failed to spawn updater helper: {}", e);
+                                                                error!("{}", msg);
+                                                                let _ = status_tx.send(serde_json::json!({
+                                                                    "event": "update_status",
+                                                                    "status": "failed",
+                                                                    "message": msg
+                                                                }).to_string()).await;
                                                                 return;
                                                             }
-                                                            info!("Updater spawned. Exiting current agent for replacement...");
+                                                            info!("Updater batch spawned. Exiting current agent for replacement...");
                                                             std::process::exit(0);
                                                         }
                                                     }
                                                     Ok(bytes) => {
-                                                        error!("Downloaded update binary invalid (size={})", bytes.len());
+                                                        let msg = format!("Downloaded update binary invalid (size={})", bytes.len());
+                                                        error!("{}", msg);
+                                                        let _ = status_tx.send(serde_json::json!({
+                                                            "event": "update_status",
+                                                            "status": "failed",
+                                                            "message": msg
+                                                        }).to_string()).await;
                                                     }
                                                     Err(e) => {
-                                                        error!("Failed to download agent update: {}", e);
+                                                        let msg = format!("Failed to download agent update: {}", e);
+                                                        error!("{}", msg);
+                                                        let _ = status_tx.send(serde_json::json!({
+                                                            "event": "update_status",
+                                                            "status": "failed",
+                                                            "message": msg
+                                                        }).to_string()).await;
                                                     }
                                                 }
                                             });
