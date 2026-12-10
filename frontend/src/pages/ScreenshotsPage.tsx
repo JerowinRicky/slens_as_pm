@@ -3,14 +3,13 @@ import {
   Box, Typography, Card, Chip, Skeleton, Tooltip,
   IconButton, Dialog, DialogTitle, DialogContent,
   Grid, Avatar, List, ListItemButton,
-  ListItemAvatar, ListItemText, Button, CircularProgress,
+  ListItemAvatar, ListItemText, Button, CircularProgress, Pagination,
 } from '@mui/material';
 import {
   CameraAlt, Close, ZoomIn, Download,
   Computer, AccessTime, Person, Refresh,
   HideImage,
 } from '@mui/icons-material';
-import { getDevices, type Device } from '../services/empApi';
 import { ListRowsSkeleton } from '../components/Skeletons';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
@@ -260,64 +259,47 @@ function Lightbox({ item, onClose }: { item: ScreenshotItem | null; onClose: () 
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
+interface DeviceScreenshotSummary {
+  device_id: string;
+  device_hostname: string;
+  user_identity: string;
+  count: number;
+}
+
+const PAGE_SIZE = 48;
+
 export default function ScreenshotsPage() {
-  // All screenshots (for building user list)
-  const [allItems, setAllItems] = useState<ScreenshotItem[]>([]);
+  const [deviceUsers, setDeviceUsers] = useState<DeviceScreenshotSummary[]>([]);
   const [pageItems, setPageItems] = useState<ScreenshotItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [deviceTotal, setDeviceTotal] = useState(0);
+  const [page, setPage] = useState(1);
 
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingShots, setLoadingShots] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [selectedUser, setSelectedUser] = useState<string | null>(null);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<ScreenshotItem | null>(null);
 
-  // Build unique user list from all items
-  const userMap = allItems.reduce<Record<string, { hostname: string; count: number }>>((acc, s) => {
-    if (!acc[s.user_identity]) acc[s.user_identity] = { hostname: s.device_hostname, count: 0 };
-    acc[s.user_identity].count++;
-    return acc;
-  }, {});
-  const users = Object.entries(userMap).sort((a, b) => b[1].count - a[1].count);
-
-  // Fetch screenshots and devices so updated custom_user_name overrides historical user_identity
-  const fetchAll = useCallback(async (isRefresh = false) => {
+  const fetchDevicesSummary = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoadingInitial(true);
     try {
-      const [res, devRes] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/tracking/screenshots?page=1&page_size=200`, {
-          headers: { Authorization: `Bearer ${getToken()}` },
-        }),
-        getDevices().catch(() => ({ data: [] as Device[] })),
-      ]);
+      const res = await fetch(`${API_BASE}/api/v1/tracking/screenshots/devices`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+      });
       if (!res.ok) throw new Error(`Server error ${res.status}`);
-      const data: ScreenshotResponse = await res.json();
-
-      const deviceUserMap = new Map<string, string>();
-      for (const d of devRes.data || []) {
-        const preferredName = d.custom_user_name || d.status_state?.current_user;
-        if (preferredName) {
-          deviceUserMap.set(d.id, preferredName);
-        }
-      }
-
-      const normalizedItems = (data.items || []).map((item) => ({
-        ...item,
-        user_identity: deviceUserMap.get(item.device_id) || item.user_identity,
-      }));
-
-      setAllItems(normalizedItems);
-      setTotal(data.total);
-      if (normalizedItems.length > 0) {
-        setSelectedUser((prev) =>
-          prev && normalizedItems.some((item) => item.user_identity === prev)
-            ? prev
-            : normalizedItems[0].user_identity
+      const data: { total: number; devices: DeviceScreenshotSummary[] } = await res.json();
+      const list = data.devices || [];
+      setDeviceUsers(list);
+      setTotal(data.total || 0);
+      if (list.length > 0) {
+        setSelectedDeviceId((prev) =>
+          prev && list.some((d) => d.device_id === prev) ? prev : list[0].device_id
         );
       } else {
-        setSelectedUser(null);
+        setSelectedDeviceId(null);
       }
     } catch (e) {
       console.error(e);
@@ -327,18 +309,52 @@ export default function ScreenshotsPage() {
     }
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
-
-  // When user selection changes, filter items
-  useEffect(() => {
-    if (!selectedUser) { setPageItems([]); return; }
+  const fetchDeviceScreenshots = useCallback(async (deviceId: string, pageNum: number) => {
     setLoadingShots(true);
-    const filtered = allItems.filter((s) => s.user_identity === selectedUser);
-    setPageItems(filtered);
-    setLoadingShots(false);
-  }, [selectedUser, allItems]);
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/v1/tracking/screenshots?device_id=${encodeURIComponent(deviceId)}&page=${pageNum}&page_size=${PAGE_SIZE}`,
+        { headers: { Authorization: `Bearer ${getToken()}` } }
+      );
+      if (!res.ok) throw new Error(`Server error ${res.status}`);
+      const data: ScreenshotResponse = await res.json();
+      setPageItems(data.items || []);
+      setDeviceTotal(data.total || 0);
+    } catch (e) {
+      console.error(e);
+      setPageItems([]);
+      setDeviceTotal(0);
+    } finally {
+      setLoadingShots(false);
+    }
+  }, []);
 
-  const displayedUser = selectedUser ?? '';
+  useEffect(() => { fetchDevicesSummary(); }, [fetchDevicesSummary]);
+
+  useEffect(() => {
+    if (!selectedDeviceId) {
+      setPageItems([]);
+      setDeviceTotal(0);
+      return;
+    }
+    fetchDeviceScreenshots(selectedDeviceId, page);
+  }, [selectedDeviceId, page, fetchDeviceScreenshots]);
+
+  const handleSelectDevice = (deviceId: string) => {
+    setSelectedDeviceId(deviceId);
+    setPage(1);
+  };
+
+  const handleRefresh = () => {
+    fetchDevicesSummary(true);
+    if (selectedDeviceId) {
+      fetchDeviceScreenshots(selectedDeviceId, page);
+    }
+  };
+
+  const selectedEntry = deviceUsers.find((d) => d.device_id === selectedDeviceId) || null;
+  const displayedUser = selectedEntry?.user_identity ?? '';
+  const totalPages = Math.max(1, Math.ceil(deviceTotal / PAGE_SIZE));
 
   return (
     <Box>
@@ -349,7 +365,7 @@ export default function ScreenshotsPage() {
         </Typography>
         <Button
           startIcon={refreshing ? <CircularProgress size={14} color="inherit" /> : <Refresh />}
-          onClick={() => fetchAll(true)}
+          onClick={handleRefresh}
           disabled={refreshing || loadingInitial}
           variant="outlined"
           size="small"
@@ -374,8 +390,8 @@ export default function ScreenshotsPage() {
         ) : (
           [
             { label: 'Total Captures', value: total },
-            { label: 'Monitored Users', value: users.length },
-            { label: 'Devices', value: new Set(allItems.map((s) => s.device_id)).size },
+            { label: 'Monitored Users', value: deviceUsers.length },
+            { label: 'Devices', value: deviceUsers.length },
           ].map(({ label, value }) => (
             <Card
               key={label}
@@ -438,24 +454,24 @@ export default function ScreenshotsPage() {
             {/* Header */}
             <Box sx={{ px: 1.5, py: 1.25, borderBottom: '1px solid #E2E8F0', flexShrink: 0 }}>
               <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748B', fontSize: '0.65rem' }}>
-                Users ({users.length})
+                Users ({deviceUsers.length})
               </Typography>
             </Box>
 
             {/* Scrollable list */}
-            {users.length === 0 ? (
+            {deviceUsers.length === 0 ? (
               <Box sx={{ py: 4, textAlign: 'center' }}>
                 <Typography variant="caption" color="text.disabled">No users found</Typography>
               </Box>
             ) : (
               <List disablePadding sx={{ overflowY: 'auto', flex: 1 }}>
-                {users.map(([username, meta]) => {
-                  const isActive = selectedUser === username;
+                {deviceUsers.map((entry) => {
+                  const isActive = selectedDeviceId === entry.device_id;
                   return (
                     <ListItemButton
-                      key={username}
+                      key={entry.device_id}
                       selected={isActive}
-                      onClick={() => setSelectedUser(username)}
+                      onClick={() => handleSelectDevice(entry.device_id)}
                       sx={{
                         py: 1, px: 1.5,
                         borderBottom: '1px solid #F1F5F9',
@@ -472,11 +488,11 @@ export default function ScreenshotsPage() {
                           sx={{
                             width: 28, height: 28,
                             fontSize: '0.65rem', fontWeight: 700,
-                            bgcolor: avatarColor(username),
+                            bgcolor: avatarColor(entry.user_identity),
                             color: '#fff',
                           }}
                         >
-                          {initials(username)}
+                          {initials(entry.user_identity)}
                         </Avatar>
                       </ListItemAvatar>
                       <ListItemText
@@ -493,12 +509,12 @@ export default function ScreenshotsPage() {
                               fontSize: '0.72rem',
                             }}
                           >
-                            {username}
+                            {entry.user_identity}
                           </Typography>
                         }
                         secondary={
                           <Typography variant="caption" sx={{ fontSize: '0.6rem', color: 'text.secondary' }}>
-                            {meta.count} capture{meta.count !== 1 ? 's' : ''}
+                            {entry.count} capture{entry.count !== 1 ? 's' : ''}
                           </Typography>
                         }
                       />
@@ -542,7 +558,7 @@ export default function ScreenshotsPage() {
                 </Typography>
                 {displayedUser && (
                   <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.62rem' }}>
-                    {pageItems.length} screenshot{pageItems.length !== 1 ? 's' : ''}
+                    {deviceTotal} screenshot{deviceTotal !== 1 ? 's' : ''}
                   </Typography>
                 )}
               </Box>
@@ -594,13 +610,26 @@ export default function ScreenshotsPage() {
                   </Typography>
                 </Box>
               ) : (
-                <Grid container spacing={1.5}>
-                  {pageItems.map((item) => (
-                    <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={item.id}>
-                      <ScreenshotCard item={item} onOpen={setLightbox} />
-                    </Grid>
-                  ))}
-                </Grid>
+                <>
+                  <Grid container spacing={1.5}>
+                    {pageItems.map((item) => (
+                      <Grid size={{ xs: 12, sm: 6, md: 4, lg: 3 }} key={item.id}>
+                        <ScreenshotCard item={item} onOpen={setLightbox} />
+                      </Grid>
+                    ))}
+                  </Grid>
+                  {totalPages > 1 && (
+                    <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2.5 }}>
+                      <Pagination
+                        count={totalPages}
+                        page={page}
+                        onChange={(_, val) => setPage(val)}
+                        color="primary"
+                        size="small"
+                      />
+                    </Box>
+                  )}
+                </>
               )}
             </Box>
           </Card>

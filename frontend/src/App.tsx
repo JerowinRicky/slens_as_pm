@@ -19,6 +19,7 @@ import DeviceDetailsPage from './pages/DeviceDetailsPage';
 import AgentConfigPage from './pages/AgentConfigPage';
 import SettingsPage from './pages/SettingsPage';
 import ProfilePage from './pages/ProfilePage';
+import FilesLogPage from './pages/FilesLogPage';
 
 function AdminRoute({ children }: { children: ReactNode }) {
   const { isAdminOrAbove } = useAuth();
@@ -58,6 +59,7 @@ export default function App() {
                         }
                       />
                       <Route path="/reports" element={<ReportsPage />} />
+                      <Route path="/files-log" element={<FilesLogPage />} />
                       <Route path="/alerts" element={<AlertsPage />} />
                       <Route path="/organization" element={<OrganizationPage />} />
                       <Route path="/screenshots" element={<ScreenshotsPage />} />

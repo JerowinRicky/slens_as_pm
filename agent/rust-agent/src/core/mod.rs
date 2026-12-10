@@ -7,3 +7,6 @@ pub mod event_loop;
 pub mod live_stream;
 pub mod input_monitor;
 pub mod service;
+pub mod audio_capture;
+pub mod browser_url;
+pub mod file_monitor;

@@ -670,15 +670,46 @@ export default function ProductivityPage() {
                     <BarChart data={timelineData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                       <XAxis dataKey="displayHour" tick={{ fontSize: 9, fill: '#64748B' }} stroke="#CBD5E1" />
-                      <YAxis tick={{ fontSize: 9, fill: '#64748B' }} stroke="#CBD5E1" unit="m" />
+                      <YAxis tick={{ fontSize: 9, fill: '#64748B' }} stroke="#CBD5E1" tickFormatter={(v) => fmtDuration(Math.round(Number(v) * 60))} />
                       <RechartsTooltip
-                        formatter={(val: any, name: any) => [`${val} mins`, name]}
-                        contentStyle={{
-                          borderRadius: 8,
-                          border: '1px solid #E2E8F0',
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-                          fontSize: '0.72rem',
-                          padding: '6px 10px',
+                        content={({ active, payload }) => {
+                          if (!active || !payload || payload.length === 0) return null;
+                          const row = payload[0]?.payload;
+                          const totalMins =
+                            (row?.productive_minutes || 0) +
+                            (row?.neutral_minutes || 0) +
+                            (row?.unproductive_minutes || 0) +
+                            (row?.uncategorized_minutes || 0) +
+                            (row?.idle_minutes || 0);
+                          const empCount = row?.employees_count ?? 0;
+                          return (
+                            <Box
+                              sx={{
+                                bgcolor: '#FFFFFF',
+                                borderRadius: 1.5,
+                                border: '1px solid #E2E8F0',
+                                boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                                p: 1,
+                                fontSize: '0.72rem',
+                              }}
+                            >
+                              <Typography sx={{ fontWeight: 700, fontSize: '0.75rem', color: '#0F172A', mb: 0.25 }}>
+                                {row?.displayHour} • {empCount} {empCount === 1 ? 'employee' : 'employees'}
+                              </Typography>
+                              <Typography sx={{ fontSize: '0.7rem', color: '#475569', mb: 0.5, fontWeight: 600 }}>
+                                {empCount > 1 ? 'Average Employee Time: ' : 'Total Time: '}
+                                {fmtDuration(Math.round(totalMins * 60))}
+                              </Typography>
+                              {payload.map((entry: any) => (
+                                Number(entry.value) > 0 && (
+                                  <Box key={entry.dataKey} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5, color: entry.color }}>
+                                    <span>{entry.name}</span>
+                                    <span style={{ fontWeight: 700 }}>{fmtDuration(Math.round(Number(entry.value) * 60))}</span>
+                                  </Box>
+                                )
+                              ))}
+                            </Box>
+                          );
                         }}
                       />
                       <Legend iconSize={8} wrapperStyle={{ fontSize: '0.65rem', paddingTop: '4px' }} />

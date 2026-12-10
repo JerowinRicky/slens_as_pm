@@ -7,7 +7,8 @@ import {
 } from '@mui/material';
 import {
   Videocam, PlayArrow, Stop, Refresh, Fullscreen, FullscreenExit,
-  Computer, Speed, Memory, Search, FiberManualRecord, Close, OpenInFull
+  Computer, Speed, Memory, Search, FiberManualRecord, Close, OpenInFull,
+  VolumeUp, VolumeOff
 } from '@mui/icons-material';
 import {
   getDevices, getTeams, isDeviceOnline,
@@ -30,6 +31,42 @@ const getWsUrl = (path: string): string => {
     // fallback default
   }
   return `${wsProto}//${host}${path}?token=${encodeURIComponent(token)}`;
+};
+
+const isAudioPacket = (buf: ArrayBuffer): boolean => {
+  if (buf.byteLength <= 4) return false;
+  const view = new Uint8Array(buf, 0, 4);
+  return view[0] === 0x41 && view[1] === 0x55 && view[2] === 0x44 && view[3] === 0x30; // "AUD0"
+};
+
+const playPcmAudioChunk = (
+  ctx: AudioContext,
+  nextTimeRef: { current: number },
+  buf: ArrayBuffer
+) => {
+  if (ctx.state === 'suspended') {
+    void ctx.resume();
+  }
+  const pcmBytes = buf.slice(4);
+  const int16 = new Int16Array(pcmBytes);
+  if (int16.length === 0) return;
+
+  const audioBuf = ctx.createBuffer(1, int16.length, 16000);
+  const channel = audioBuf.getChannelData(0);
+  for (let i = 0; i < int16.length; i += 1) {
+    channel[i] = int16[i] / 32768;
+  }
+
+  const src = ctx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(ctx.destination);
+
+  const now = ctx.currentTime;
+  if (nextTimeRef.current < now || nextTimeRef.current > now + 0.5) {
+    nextTimeRef.current = now + 0.04;
+  }
+  src.start(nextTimeRef.current);
+  nextTimeRef.current += audioBuf.duration;
 };
 
 export default function LiveMonitoringPage() {
@@ -102,6 +139,39 @@ export default function LiveMonitoringPage() {
   }, [selectedTeamFilter, statusFilter, searchQuery]);
 
   // Clean up modal WebSocket
+  const [modalAudioPlaying, setModalAudioPlaying] = useState(false);
+  const [modalAudioUnmuted, setModalAudioUnmuted] = useState(false);
+  const modalAudioUnmutedRef = useRef(false);
+  modalAudioUnmutedRef.current = modalAudioUnmuted;
+  const modalAudioCtxRef = useRef<AudioContext | null>(null);
+  const modalNextAudioTimeRef = useRef<number>(0);
+
+  const stopModalAudio = useCallback(() => {
+    setModalAudioUnmuted(false);
+    setModalAudioPlaying(false);
+    if (modalAudioCtxRef.current) {
+      void modalAudioCtxRef.current.close();
+      modalAudioCtxRef.current = null;
+    }
+    modalNextAudioTimeRef.current = 0;
+  }, []);
+
+  const toggleModalAudio = useCallback(() => {
+    const next = !modalAudioUnmutedRef.current;
+    if (next) {
+      if (!modalAudioCtxRef.current) {
+        modalAudioCtxRef.current = new AudioContext();
+      }
+      if (modalAudioCtxRef.current.state === 'suspended') {
+        void modalAudioCtxRef.current.resume();
+      }
+    }
+    setModalAudioUnmuted(next);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ command: next ? 'START_AUDIO' : 'STOP_AUDIO' }));
+    }
+  }, []);
+
   const stopStream = useCallback(() => {
     if (wsRef.current) {
       wsRef.current.close();
@@ -111,10 +181,11 @@ export default function LiveMonitoringPage() {
       clearInterval(fpsTimerRef.current);
       fpsTimerRef.current = null;
     }
+    stopModalAudio();
     setIsStreaming(false);
     setFpsCounter(0);
     setStreamError(null);
-  }, []);
+  }, [stopModalAudio]);
 
   const startStream = useCallback((device: Device) => {
     stopStream();
@@ -148,8 +219,11 @@ export default function LiveMonitoringPage() {
           if (msg.event === 'agent_disconnected') {
             setStreamError('Agent disconnected or went offline.');
             setIsStreaming(false);
+            setModalAudioPlaying(false);
           } else if (msg.event === 'status' && !msg.agent_online) {
             setStreamError('Agent is not currently connected to the live stream socket. Waiting for client to connect...');
+          } else if (msg.event === 'audio_activity') {
+            setModalAudioPlaying(Boolean(msg.active));
           }
         } catch {
           // Ignore
@@ -158,6 +232,12 @@ export default function LiveMonitoringPage() {
       }
 
       if (event.data instanceof ArrayBuffer) {
+        if (isAudioPacket(event.data)) {
+          if (modalAudioUnmutedRef.current && modalAudioCtxRef.current) {
+            playPcmAudioChunk(modalAudioCtxRef.current, modalNextAudioTimeRef, event.data);
+          }
+          return;
+        }
         const now = performance.now();
         if (lastFrameTime > 0) {
           setLatencyMs(Math.round(now - lastFrameTime));
@@ -647,6 +727,32 @@ export default function LiveMonitoringPage() {
                       />
                     ))}
                   </Box>
+                  <Tooltip
+                    title={
+                      modalAudioUnmuted
+                        ? 'Mute device audio'
+                        : modalAudioPlaying
+                          ? 'Audio playing — click to unmute'
+                          : 'Unmute device audio'
+                    }
+                  >
+                    <IconButton
+                      onClick={toggleModalAudio}
+                      size="small"
+                      sx={{
+                        color: modalAudioUnmuted ? '#60A5FA' : modalAudioPlaying ? '#10B981' : '#94A3B8',
+                        bgcolor: modalAudioUnmuted
+                          ? 'rgba(59, 130, 246, 0.18)'
+                          : modalAudioPlaying
+                            ? 'rgba(16, 185, 129, 0.18)'
+                            : 'rgba(255,255,255,0.06)',
+                        '&:hover': { color: '#FFF' },
+                        p: 0.5,
+                      }}
+                    >
+                      {modalAudioUnmuted ? <VolumeUp fontSize="small" /> : <VolumeOff fontSize="small" />}
+                    </IconButton>
+                  </Tooltip>
                 </>
               )}
 
@@ -792,12 +898,38 @@ function LiveScreenTile({ channelNumber, device, targetFps, pausedByModal, onExp
   const [agentOnline, setAgentOnline] = useState<boolean>(online);
   const [liveFps, setLiveFps] = useState<number>(0);
   const [tileError, setTileError] = useState<string | null>(null);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioUnmuted, setAudioUnmuted] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const frameCountRef = useRef<number>(0);
   const targetFpsRef = useRef<number>(targetFps);
   targetFpsRef.current = targetFps;
+  const audioUnmutedRef = useRef(false);
+  audioUnmutedRef.current = audioUnmuted;
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const nextAudioTimeRef = useRef<number>(0);
+
+  const toggleTileAudio = useCallback(() => {
+    const next = !audioUnmutedRef.current;
+    if (next) {
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioContext();
+      }
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume();
+      }
+    } else if (audioCtxRef.current) {
+      void audioCtxRef.current.close();
+      audioCtxRef.current = null;
+      nextAudioTimeRef.current = 0;
+    }
+    setAudioUnmuted(next);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ command: next ? 'START_AUDIO' : 'STOP_AUDIO' }));
+    }
+  }, []);
 
   const canStream = online && !manualPaused && !pausedByModal;
 
@@ -813,6 +945,13 @@ function LiveScreenTile({ channelNumber, device, targetFps, pausedByModal, onExp
         wsRef.current.close();
         wsRef.current = null;
       }
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close();
+        audioCtxRef.current = null;
+        nextAudioTimeRef.current = 0;
+      }
+      setAudioUnmuted(false);
+      setAudioPlaying(false);
       setLiveFps(0);
       return;
     }
@@ -852,14 +991,18 @@ function LiveScreenTile({ channelNumber, device, targetFps, pausedByModal, onExp
           if (msg.event === 'agent_disconnected') {
             setAgentOnline(false);
             setHasFrame(false);
+            setAudioPlaying(false);
             setTileError('Agent live socket disconnected.');
           } else if (msg.event === 'status') {
             setAgentOnline(Boolean(msg.agent_online));
             if (!msg.agent_online) {
               setTileError('Waiting for agent stream socket...');
+              setAudioPlaying(false);
             } else {
               setTileError(null);
             }
+          } else if (msg.event === 'audio_activity') {
+            setAudioPlaying(Boolean(msg.active));
           }
         } catch {
           // Ignore
@@ -868,6 +1011,12 @@ function LiveScreenTile({ channelNumber, device, targetFps, pausedByModal, onExp
       }
 
       if (event.data instanceof ArrayBuffer) {
+        if (isAudioPacket(event.data)) {
+          if (audioUnmutedRef.current && audioCtxRef.current) {
+            playPcmAudioChunk(audioCtxRef.current, nextAudioTimeRef, event.data);
+          }
+          return;
+        }
         frameCountRef.current += 1;
         setAgentOnline(true);
         setTileError(null);
@@ -1011,6 +1160,40 @@ function LiveScreenTile({ channelNumber, device, targetFps, pausedByModal, onExp
               color: !online ? '#94A3B8' : hasFrame && canStream ? '#FCA5A5' : '#34D399',
             }}
           />
+
+          <Tooltip
+            title={
+              !online
+                ? 'Device offline'
+                : audioUnmuted
+                  ? 'Mute audio'
+                  : audioPlaying
+                    ? 'Audio playing — click to unmute'
+                    : 'Unmute audio'
+            }
+          >
+            <span>
+              <IconButton
+                size="small"
+                disabled={!online || !canStream}
+                onClick={toggleTileAudio}
+                sx={{
+                  p: 0.3,
+                  color: !online
+                    ? '#475569'
+                    : audioUnmuted
+                      ? '#60A5FA'
+                      : audioPlaying
+                        ? '#10B981'
+                        : '#94A3B8',
+                  bgcolor: audioPlaying && !audioUnmuted && online ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                  '&:hover': { color: '#FFFFFF' },
+                }}
+              >
+                {audioUnmuted ? <VolumeUp sx={{ fontSize: 15 }} /> : <VolumeOff sx={{ fontSize: 15 }} />}
+              </IconButton>
+            </span>
+          </Tooltip>
 
           {online && (
             <Tooltip title={manualPaused ? 'Resume live preview' : 'Pause live preview'}>

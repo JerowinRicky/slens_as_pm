@@ -174,6 +174,23 @@ class TrackingService:
                 log["start_time"] = now_utc - timedelta(seconds=dur)
             elif isinstance(start_t, datetime) and dur == MAX_SEGMENT_DURATION_SECONDS:
                 log["end_time"] = start_t + timedelta(seconds=dur)
+
+            # Truncate string fields to database column limits to avoid StringDataRightTruncationError
+            str_limits = {
+                "user_identity": 255,
+                "app_name": 255,
+                "window_title": 500,
+                "executable_path": 1000,
+                "page_title": 500,
+                "domain": 255,
+                "url": 2048,
+                "browser_name": 50,
+            }
+            for field, max_len in str_limits.items():
+                val = log.get(field)
+                if isinstance(val, str) and len(val) > max_len:
+                    log[field] = val[:max_len]
+
             sanitized.append(log)
         return sanitized
 
@@ -324,6 +341,37 @@ class TrackingService:
                         f"({entry.mouse_distance_px}px) without keystrokes or clicks."
                     ),
                 })
+
+    async def log_file_activity(self, device_id: UUID, logs: List[dict]) -> None:
+        if not logs:
+            return
+        now_utc = datetime.now(timezone.utc)
+        max_allowed = now_utc + MAX_CLOCK_SKEW
+        min_allowed = now_utc - timedelta(days=1)
+        str_limits = {
+            "user_identity": 255,
+            "action": 20,
+            "file_name": 500,
+            "file_extension": 50,
+            "source_path": 1000,
+            "destination_path": 1000,
+        }
+        cleaned = []
+        for log in logs:
+            occ = log.get("occurred_at")
+            if isinstance(occ, datetime):
+                occ_utc = occ if occ.tzinfo else occ.replace(tzinfo=timezone.utc)
+                if occ_utc > max_allowed or occ_utc < min_allowed:
+                    log["occurred_at"] = now_utc
+            else:
+                log["occurred_at"] = now_utc
+            log["action"] = str(log.get("action") or "CREATE").upper()[:20]
+            for field, max_len in str_limits.items():
+                val = log.get(field)
+                if isinstance(val, str) and len(val) > max_len:
+                    log[field] = val[:max_len]
+            cleaned.append(log)
+        await self.log_repo.create_file_activity_logs(device_id, cleaned)
 
     async def save_screenshot(
         self, 

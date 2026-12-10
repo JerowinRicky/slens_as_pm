@@ -17,6 +17,8 @@ class LiveStreamManager:
         self._agents: Dict[str, WebSocket] = {}
         # device_id (str) -> set of viewer WebSockets
         self._viewers: Dict[str, Set[WebSocket]] = {}
+        # device_id (str) -> set of unmuted viewer WebSockets receiving audio
+        self._audio_viewers: Dict[str, Set[WebSocket]] = {}
         # device_id (str) -> {"status": str, "message": str, "updated_at": str}
         self._update_statuses: Dict[str, dict] = {}
         # lock for thread-safe state modification
@@ -137,23 +139,66 @@ class LiveStreamManager:
         """Forward a control command (such as SET_FPS or CONFIG) from a viewer to the target agent."""
         await self._notify_agent(device_id, payload)
 
+    async def set_viewer_audio(self, device_id: str, websocket: WebSocket, enabled: bool):
+        """Track per-viewer audio unmute state and toggle agent audio streaming on demand."""
+        cmd_to_send = None
+        async with self._lock:
+            if enabled:
+                if device_id not in self._audio_viewers:
+                    self._audio_viewers[device_id] = set()
+                was_empty = len(self._audio_viewers[device_id]) == 0
+                self._audio_viewers[device_id].add(websocket)
+                if was_empty and device_id in self._agents:
+                    cmd_to_send = {"command": "START_AUDIO"}
+            else:
+                if device_id in self._audio_viewers:
+                    self._audio_viewers[device_id].discard(websocket)
+                    if len(self._audio_viewers[device_id]) == 0:
+                        del self._audio_viewers[device_id]
+                        if device_id in self._agents:
+                            cmd_to_send = {"command": "STOP_AUDIO"}
+        if cmd_to_send:
+            await self._notify_agent(device_id, cmd_to_send)
+
+    async def relay_text_to_viewers(self, device_id: str, text: str):
+        """Relay a JSON text event (e.g. audio_activity) to all connected viewers of device_id."""
+        async with self._lock:
+            viewers = list(self._viewers.get(device_id, set()))
+        for viewer in viewers:
+            try:
+                await viewer.send_text(text)
+            except Exception:
+                pass
+
     async def unregister_viewer(self, device_id: str, websocket: WebSocket):
         should_stop = False
+        should_stop_audio = False
         async with self._lock:
             if device_id in self._viewers:
                 self._viewers[device_id].discard(websocket)
                 if len(self._viewers[device_id]) == 0:
                     del self._viewers[device_id]
                     should_stop = device_id in self._agents
+            if device_id in self._audio_viewers:
+                self._audio_viewers[device_id].discard(websocket)
+                if len(self._audio_viewers[device_id]) == 0:
+                    del self._audio_viewers[device_id]
+                    should_stop_audio = (not should_stop) and (device_id in self._agents)
 
         logger.info(f"Viewer left live stream for device {device_id} (remaining viewers: {len(self._viewers.get(device_id, set()))})")
         if should_stop:
             await self._notify_agent(device_id, {"command": "STOP_STREAM"})
+        elif should_stop_audio:
+            await self._notify_agent(device_id, {"command": "STOP_AUDIO"})
 
     async def relay_frame_from_agent(self, device_id: str, data: bytes):
-        """Relay binary image frame (JPEG/WebP) to all connected viewers of device_id."""
+        """Relay binary video (JPEG) to all viewers, or AUD0 audio frames only to unmuted viewers."""
+        is_audio = len(data) >= 4 and data[:4] == b"AUD0"
         async with self._lock:
-            viewers = list(self._viewers.get(device_id, set()))
+            if is_audio:
+                viewers = list(self._audio_viewers.get(device_id, set()))
+            else:
+                viewers = list(self._viewers.get(device_id, set()))
 
         dead_viewers = []
         for viewer in viewers:
@@ -167,6 +212,8 @@ class LiveStreamManager:
                 for dv in dead_viewers:
                     if device_id in self._viewers:
                         self._viewers[device_id].discard(dv)
+                    if device_id in self._audio_viewers:
+                        self._audio_viewers[device_id].discard(dv)
 
     async def is_agent_streaming_available(self, device_id: str) -> bool:
         async with self._lock:

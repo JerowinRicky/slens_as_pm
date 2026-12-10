@@ -477,19 +477,36 @@ export default function DeviceDetailsPage() {
         </Grid>
       </Grid>
 
-      {/* Tabs Layout */}
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', borderBottom: '1px solid #E2E8F0', mb: 2.5, gap: 1.5 }}>
+      {/* Tabs & Filter Bar */}
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: { xs: 'column', lg: 'row' },
+          alignItems: { xs: 'stretch', lg: 'center' },
+          justifyContent: 'space-between',
+          borderBottom: '1px solid #E2E8F0',
+          mb: 2.5,
+          gap: 1.5,
+        }}
+      >
         <Tabs
           value={activeTab}
           onChange={(_, tab) => setActiveTab(tab)}
+          variant="scrollable"
+          scrollButtons="auto"
           sx={{
-            minHeight: 36,
+            minHeight: 38,
+            minWidth: 0,
+            flex: 1,
             '& .MuiTab-root': {
               color: 'text.secondary',
               fontWeight: 600,
-              fontSize: '0.75rem',
+              fontSize: '0.74rem',
               py: 0.5,
-              minHeight: 36,
+              px: 1.25,
+              minHeight: 38,
+              minWidth: 'auto',
+              whiteSpace: 'nowrap',
             },
             '& .Mui-selected': { color: '#2563EB !important' },
             '& .MuiTabs-indicator': { bgcolor: '#2563EB' },
@@ -505,8 +522,20 @@ export default function DeviceDetailsPage() {
 
         {/* Timeframe filter for charts (visible on Apps/Sites/Input Activity/Heartbeats tabs) */}
         {(activeTab === 0 || activeTab === 1 || activeTab === 4 || activeTab === 5) && (
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, mt: { xs: 1, sm: 0 }, flexWrap: 'wrap' }}>
-            <FormControl size="small" sx={{ minWidth: 110 }}>
+          <Box
+            sx={{
+              display: 'flex',
+              gap: 1,
+              alignItems: 'center',
+              pt: 1,
+              pb: 0.75,
+              mt: { xs: 0.5, lg: 0 },
+              flexWrap: 'nowrap',
+              flexShrink: 0,
+              overflowX: 'auto',
+            }}
+          >
+            <FormControl size="small" sx={{ minWidth: 112, flexShrink: 0 }}>
               <InputLabel>Timeframe</InputLabel>
               <Select
                 value={timeframe}
@@ -534,13 +563,13 @@ export default function DeviceDetailsPage() {
                   const val = parseInt(e.target.value, 10);
                   if (val > 0) setHours(val);
                 }}
-                sx={{ width: 75 }}
+                sx={{ width: 72, flexShrink: 0 }}
                 slotProps={{ htmlInput: { min: 1 } }}
               />
             )}
 
             {/* Divider */}
-            <Box sx={{ height: 28, width: '1px', bgcolor: 'divider', mx: 0.25 }} />
+            <Box sx={{ height: 28, width: '1px', bgcolor: 'divider', mx: 0.25, flexShrink: 0 }} />
 
             {/* Date range pickers */}
             <TextField
@@ -549,7 +578,7 @@ export default function DeviceDetailsPage() {
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              sx={{ width: 140 }}
+              sx={{ width: 132, flexShrink: 0 }}
               slotProps={{ inputLabel: { shrink: true } }}
             />
             <TextField
@@ -558,7 +587,7 @@ export default function DeviceDetailsPage() {
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              sx={{ width: 140 }}
+              sx={{ width: 132, flexShrink: 0 }}
               slotProps={{ inputLabel: { shrink: true } }}
             />
 
@@ -608,9 +637,9 @@ export default function DeviceDetailsPage() {
                   <Box sx={{ width: '100%', height: 260 }}>
                     <ResponsiveContainer>
                       <BarChart data={chartAppsData} layout="vertical" margin={{ left: 10, right: 10, top: 5, bottom: 5 }}>
-                        <XAxis type="number" stroke="#94A3B8" fontSize={10} />
+                        <XAxis type="number" stroke="#94A3B8" fontSize={10} tickFormatter={(v) => formatDuration(Number(v) * 60)} />
                         <YAxis dataKey="name" type="category" stroke="#94A3B8" fontSize={9} width={90} />
-                        <ChartTooltip formatter={(value) => [`${value} min`, 'Duration']} contentStyle={{ fontSize: '11px', borderRadius: '6px' }} />
+                        <ChartTooltip formatter={(value) => [formatDuration(Number(value) * 60), 'Duration']} contentStyle={{ fontSize: '11px', borderRadius: '6px' }} />
                         <Bar dataKey="duration" radius={[0, 4, 4, 0]}>
                           {chartAppsData.map((entry, index) => (
                             <rect
@@ -704,9 +733,9 @@ export default function DeviceDetailsPage() {
                   <Box sx={{ width: '100%', height: 260 }}>
                     <ResponsiveContainer>
                       <BarChart data={chartSitesData} layout="vertical" margin={{ left: 10, right: 10, top: 5, bottom: 5 }}>
-                        <XAxis type="number" stroke="#94A3B8" fontSize={10} />
+                        <XAxis type="number" stroke="#94A3B8" fontSize={10} tickFormatter={(v) => formatDuration(Number(v) * 60)} />
                         <YAxis dataKey="name" type="category" stroke="#94A3B8" fontSize={9} width={100} />
-                        <ChartTooltip formatter={(value) => [`${value} min`, 'Time Spent']} contentStyle={{ fontSize: '11px', borderRadius: '6px' }} />
+                        <ChartTooltip formatter={(value) => [formatDuration(Number(value) * 60), 'Time Spent']} contentStyle={{ fontSize: '11px', borderRadius: '6px' }} />
                         <Bar dataKey="duration" radius={[0, 4, 4, 0]}>
                           {chartSitesData.map((entry, index) => (
                             <rect

@@ -159,3 +159,22 @@ class ReportExport(Base):
     status: Mapped[str] = mapped_column(String(50), default="Pending", nullable=False) # 'Pending', 'Processing', 'Completed', 'Failed'
     created_at: Mapped[created_at_dt]
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FileActivityLog(Base):
+    __tablename__ = "file_activity_logs"
+
+    id: Mapped[int_pk]
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_identity: Mapped[str] = mapped_column(String(255), nullable=False)
+    action: Mapped[str] = mapped_column(String(20), nullable=False, index=True) # 'COPY', 'CUT', 'CREATE', 'DELETE', 'RENAME'
+    file_name: Mapped[str] = mapped_column(String(500), nullable=False, index=True)
+    file_extension: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    source_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    destination_path: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    file_size_bytes: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    is_directory: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+    # Relationships
+    device: Mapped["Device"] = relationship()

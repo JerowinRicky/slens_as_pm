@@ -18,8 +18,9 @@ import {
   CartesianGrid, ResponsiveContainer, Legend, RadialBarChart, RadialBar
 } from 'recharts';
 import {
-  getDashboardSummary, getProductivity, getTopApps, getTopSites, getAlerts, getDevices, resolveAlert,
-  getErrorMessage, isDeviceOnline, type DashboardSummaryData, type ProductivityOverview, type TopApp, type TopSite, type AlertItem, type Device, type DateRange
+  getDashboardSummary, getProductivity, getTopApps, getDashboardTeamIdleSummary, getAlerts, getDevices, resolveAlert,
+  getErrorMessage, isDeviceOnline, type DashboardSummaryData, type ProductivityOverview, type TopApp,
+  type TeamProductivityItem, type IdleActiveBreakdownItem, type AlertItem, type Device, type DateRange
 } from '../services/empApi';
 import { StatCardSkeleton, ChartCardSkeleton, ListRowsSkeleton } from '../components/Skeletons';
 import { Skeleton } from '@mui/material';
@@ -35,6 +36,16 @@ interface StatCardProps {
 const COLORS = { Productive: '#10B981', Neutral: '#F59E0B', Unproductive: '#EF4444', Uncategorized: '#64748B' };
 const SEVERITY_COLOR: Record<string, string> = {
   Critical: '#EF4444', High: '#F97316', Medium: '#F59E0B', Low: '#3B82F6',
+};
+
+const fmtDuration = (seconds?: number): string => {
+  const s = Math.max(0, Math.round(seconds || 0));
+  if (s < 60) return `${s}s`;
+  const totalMins = Math.floor(s / 60);
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hrs > 0) return mins > 0 ? `${hrs}h${mins}m` : `${hrs}h`;
+  return `${mins}m`;
 };
 
 function StatCard({
@@ -75,16 +86,18 @@ const DEFAULT_WIDGETS: WidgetConfig[] = [
   { id: 'summary_cards', title: 'Summary Statistics Cards', visible: true, width: 12, chartType: 'standard', order: 0 },
   { id: 'productivity', title: 'Productivity Split', visible: true, width: 4, chartType: 'donut', order: 1 },
   { id: 'top_apps', title: 'Top Applications', visible: true, width: 8, chartType: 'horizontal_bar', order: 2 },
-  { id: 'top_sites', title: 'Top Websites', visible: true, width: 6, chartType: 'table', order: 3 },
+  { id: 'team_productivity', title: 'Team Productivity Comparison', visible: true, width: 6, chartType: 'horizontal_bar', order: 3 },
   { id: 'endpoints', title: 'Endpoint Status Tracker', visible: true, width: 6, chartType: 'table', order: 4 },
-  { id: 'alerts', title: 'Alerts Notification Center', visible: true, width: 12, chartType: 'feed', order: 5 },
+  { id: 'alerts', title: 'Alerts Notification Center', visible: true, width: 6, chartType: 'feed', order: 5 },
+  { id: 'idle_active', title: 'Idle vs. Active Time Breakdown', visible: true, width: 6, chartType: 'horizontal_bar', order: 6 },
 ];
 
 export default function DashboardPage() {
   const [summary, setSummary] = useState<DashboardSummaryData | null>(null);
   const [productivity, setProductivity] = useState<ProductivityOverview | null>(null);
   const [topApps, setTopApps] = useState<TopApp[]>([]);
-  const [topSites, setTopSites] = useState<TopSite[]>([]);
+  const [teamProductivity, setTeamProductivity] = useState<TeamProductivityItem[]>([]);
+  const [idleActiveBreakdown, setIdleActiveBreakdown] = useState<IdleActiveBreakdownItem[]>([]);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
 
@@ -99,8 +112,8 @@ export default function DashboardPage() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved) as WidgetConfig[];
-        // Merge missing widgets if database or code added new widgets later
-        if (parsed.length === DEFAULT_WIDGETS.length) {
+        const validIds = new Set(DEFAULT_WIDGETS.map((d) => d.id));
+        if (parsed.length === DEFAULT_WIDGETS.length && parsed.every((p) => validIds.has(p.id))) {
           return parsed.sort((a, b) => a.order - b.order);
         }
       } catch (e) {
@@ -144,12 +157,12 @@ export default function DashboardPage() {
       getDashboardSummary(),
       getProductivity(hoursVal, dateRange),
       getTopApps(hoursVal, dateRange),
-      getTopSites(hoursVal, dateRange),
+      getDashboardTeamIdleSummary(hoursVal, dateRange),
       getAlerts(false), // unresolved
       getAlerts(true),  // resolved
       getDevices()
     ])
-      .then(([sRes, pRes, aRes, siRes, alRes, alResResolved, devRes]) => {
+      .then(([sRes, pRes, aRes, tiRes, alRes, alResResolved, devRes]) => {
         if (sRes.status === 'fulfilled') setSummary(sRes.value.data);
         if (pRes.status === 'fulfilled') setProductivity(pRes.value.data);
         if (aRes.status === 'fulfilled') {
@@ -177,29 +190,9 @@ export default function DashboardPage() {
               .sort((a, b) => b.total_seconds - a.total_seconds)
           );
         }
-        if (siRes.status === 'fulfilled') {
-          const mergedSites = new Map<string, TopSite & { _maxDur: number }>();
-          for (const item of siRes.value.data || []) {
-            const domain = (item.domain || 'unknown').trim();
-            const key = domain.toLowerCase();
-            const dur = Number(item.total_seconds || 0);
-            const existing = mergedSites.get(key);
-            if (!existing) {
-              mergedSites.set(key, { ...item, domain, total_seconds: dur, _maxDur: dur });
-            } else {
-              existing.total_seconds += dur;
-              if (dur > existing._maxDur) {
-                existing._maxDur = dur;
-                existing.domain = domain;
-                existing.productivity = item.productivity;
-              }
-            }
-          }
-          setTopSites(
-            Array.from(mergedSites.values())
-              .map(({ _maxDur, ...rest }) => rest)
-              .sort((a, b) => b.total_seconds - a.total_seconds)
-          );
+        if (tiRes.status === 'fulfilled') {
+          setTeamProductivity(tiRes.value.data?.team_productivity || []);
+          setIdleActiveBreakdown(tiRes.value.data?.idle_active_breakdown || []);
         }
         if (alRes.status === 'fulfilled') {
           const activeAlerts = alRes.value.data;
@@ -415,7 +408,7 @@ export default function DashboardPage() {
                         <Cell key={entry.name} fill={entry.fill} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`, '']} />
+                    <Tooltip formatter={(v: any) => [fmtDuration(Number(v)), '']} />
                     <Legend iconSize={8} wrapperStyle={{ fontSize: '0.65rem' }} />
                   </PieChart>
                 </ResponsiveContainer>
@@ -428,7 +421,7 @@ export default function DashboardPage() {
                         <Cell key={entry.name} fill={entry.fill} />
                       ))}
                     </Pie>
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`, '']} />
+                    <Tooltip formatter={(v: any) => [fmtDuration(Number(v)), '']} />
                     <Legend iconSize={8} wrapperStyle={{ fontSize: '0.65rem' }} />
                   </PieChart>
                 </ResponsiveContainer>
@@ -438,8 +431,8 @@ export default function DashboardPage() {
                   <BarChart data={pieData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis dataKey="name" tick={{ fontSize: 9 }} />
-                    <YAxis tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`, '']} />
+                    <YAxis tickFormatter={(v) => fmtDuration(Number(v))} tick={{ fontSize: 9 }} />
+                    <Tooltip formatter={(v: any) => [fmtDuration(Number(v)), '']} />
                     <Bar dataKey="value" radius={[4, 4, 0, 0]}>
                       {pieData.map((entry) => (
                         <Cell key={entry.name} fill={entry.fill} />
@@ -452,7 +445,7 @@ export default function DashboardPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <RadialBarChart cx="50%" cy="50%" innerRadius="20%" outerRadius="90%" barSize={8} data={radialData}>
                     <RadialBar background dataKey="value" cornerRadius={4} />
-                    <Tooltip formatter={(v: any) => [`${v} min`, '']} />
+                    <Tooltip formatter={(v: any) => [fmtDuration(Number(v) * 60), '']} />
                     <Legend iconSize={8} wrapperStyle={{ fontSize: '0.65rem' }} />
                   </RadialBarChart>
                 </ResponsiveContainer>
@@ -502,9 +495,9 @@ export default function DashboardPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={topApps.slice(0, 8)} layout="vertical" margin={{ left: -10, right: 10, top: 5, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                    <XAxis type="number" tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
+                    <XAxis type="number" tickFormatter={(v) => fmtDuration(Number(v))} tick={{ fontSize: 9 }} />
                     <YAxis type="category" dataKey="app_name" width={90} tick={{ fontSize: 9 }} />
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
+                    <Tooltip formatter={(v: any) => [fmtDuration(Number(v))]} />
                     <Bar dataKey="total_seconds" radius={[0, 4, 4, 0]}>
                       {topApps.slice(0, 8).map((entry, index) => (
                         <Cell key={index} fill={getProductivityColor(entry.productivity)} />
@@ -518,8 +511,8 @@ export default function DashboardPage() {
                   <BarChart data={topApps.slice(0, 8)} margin={{ bottom: 25, left: -20, top: 10 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
                     <XAxis dataKey="app_name" angle={-25} textAnchor="end" interval={0} tick={{ fontSize: 8 }} />
-                    <YAxis tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
+                    <YAxis tickFormatter={(v) => fmtDuration(Number(v))} tick={{ fontSize: 9 }} />
+                    <Tooltip formatter={(v: any) => [fmtDuration(Number(v))]} />
                     <Bar dataKey="total_seconds" radius={[4, 4, 0, 0]}>
                       {topApps.slice(0, 8).map((entry, index) => (
                         <Cell key={index} fill={getProductivityColor(entry.productivity)} />
@@ -559,7 +552,7 @@ export default function DashboardPage() {
                             />
                           </TableCell>
                           <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">
-                            {Math.round(app.total_seconds / 60)} min
+                            {fmtDuration(app.total_seconds)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -574,27 +567,18 @@ export default function DashboardPage() {
     );
   };
 
-  const renderTopSitesWidget = (w: WidgetConfig) => {
-    const getProductivityColor = (prodStatus?: string) => {
-      if (prodStatus === 'Productive') return '#10B981';
-      if (prodStatus === 'Unproductive') return '#EF4444';
-      if (prodStatus === 'Neutral') return '#F59E0B';
-      return '#64748B';
-    };
-
+  const renderTeamProductivityWidget = (w: WidgetConfig) => {
+    const teamsData = teamProductivity.slice(0, 10);
     return (
       <Card sx={{ height: 320, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
-              <List fontSize="small" sx={{ color: '#2563EB' }} /> Top Websites ({hours}h)
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap' }}>
+              <TrendingUp fontSize="small" sx={{ color: '#2563EB' }} /> Team Productivity Comparison
             </Typography>
             <Box sx={{ display: 'flex', gap: 0.5 }}>
               <IconButton size="small" onClick={() => switchWidgetView(w.id, 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
                 <BarChartIcon sx={{ transform: 'rotate(90deg)' }} fontSize="inherit" />
-              </IconButton>
-              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'vertical_bar')} color={w.chartType === 'vertical_bar' ? 'primary' : 'default'}>
-                <BarChartIcon fontSize="inherit" />
               </IconButton>
               <IconButton size="small" onClick={() => switchWidgetView(w.id, 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
                 <TableChart fontSize="inherit" />
@@ -602,72 +586,126 @@ export default function DashboardPage() {
             </Box>
           </Box>
 
-          {topSites.length === 0 ? (
+          {teamsData.length === 0 ? (
             <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Typography color="text.secondary" sx={{ fontSize: '0.72rem' }}>No website logs found</Typography>
+              <Typography color="text.secondary" sx={{ fontSize: '0.72rem' }}>No team productivity data found</Typography>
             </Box>
           ) : (
             <Box sx={{ flex: 1, minHeight: 220 }}>
-              {w.chartType === 'horizontal_bar' && (
+              {w.chartType !== 'table' ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topSites.slice(0, 8)} layout="vertical" margin={{ left: -10, right: 10, top: 5, bottom: 5 }}>
+                  <BarChart data={teamsData} layout="vertical" margin={{ left: 10, right: 12, top: 5, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                    <XAxis type="number" tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
-                    <YAxis type="category" dataKey="domain" width={90} tick={{ fontSize: 9 }} />
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
-                    <Bar dataKey="total_seconds" radius={[0, 4, 4, 0]}>
-                      {topSites.slice(0, 8).map((entry, index) => (
-                        <Cell key={index} fill={getProductivityColor(entry.productivity)} />
-                      ))}
-                    </Bar>
+                    <XAxis type="number" tickFormatter={(v) => fmtDuration(Number(v))} tick={{ fontSize: 9 }} />
+                    <YAxis type="category" dataKey="team_name" width={105} tick={{ fontSize: 9 }} />
+                    <Tooltip formatter={(v: any, name: any) => [fmtDuration(Number(v)), name]} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: '0.65rem' }} />
+                    <Bar dataKey="productive_seconds" name="Productive" stackId="a" fill={COLORS.Productive} />
+                    <Bar dataKey="neutral_seconds" name="Neutral" stackId="a" fill={COLORS.Neutral} />
+                    <Bar dataKey="unproductive_seconds" name="Unproductive" stackId="a" fill={COLORS.Unproductive} />
+                    <Bar dataKey="uncategorized_seconds" name="Uncategorized" stackId="a" fill={COLORS.Uncategorized} radius={[0, 4, 4, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
-              )}
-              {w.chartType === 'vertical_bar' && (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={topSites.slice(0, 8)} margin={{ bottom: 25, left: -20, top: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
-                    <XAxis dataKey="domain" angle={-25} textAnchor="end" interval={0} tick={{ fontSize: 8 }} />
-                    <YAxis tickFormatter={(v) => `${Math.round(v / 60)}m`} tick={{ fontSize: 9 }} />
-                    <Tooltip formatter={(v: any) => [`${Math.round(Number(v) / 60)} min`]} />
-                    <Bar dataKey="total_seconds" radius={[4, 4, 0, 0]}>
-                      {topSites.slice(0, 8).map((entry, index) => (
-                        <Cell key={index} fill={getProductivityColor(entry.productivity)} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-              {w.chartType === 'table' && (
+              ) : (
                 <TableContainer component={Box} sx={{ maxHeight: 220, overflowY: 'auto' }}>
                   <Table size="small" stickyHeader>
                     <TableHead>
                       <TableRow>
-                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Rank</TableCell>
-                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Domain</TableCell>
-                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Productivity</TableCell>
-                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Active Time</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>Team</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Devices</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Productive</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Unproductive</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Score</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {topSites.slice(0, 15).map((site, idx) => (
-                        <TableRow key={site.domain} hover>
-                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 700 }}>#{idx + 1}</TableCell>
-                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>{site.domain}</TableCell>
-                          <TableCell sx={{ py: 0.5 }}>
-                            <Chip
-                              label={site.productivity || 'Uncategorized'}
-                              size="small"
-                              sx={{
-                                height: 16,
-                                fontSize: '0.58rem',
-                                bgcolor: `${getProductivityColor(site.productivity)}12`,
-                                color: getProductivityColor(site.productivity),
-                              }}
-                            />
+                      {teamsData.map((t) => (
+                        <TableRow key={t.team_name} hover>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>{t.team_name}</TableCell>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">{t.devices_count}</TableCell>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', color: COLORS.Productive, fontWeight: 600 }} align="right">
+                            {fmtDuration(t.productive_seconds)}
                           </TableCell>
-                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem' }} align="right">
-                            {Math.round(site.total_seconds / 60)} min
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', color: COLORS.Unproductive }} align="right">
+                            {fmtDuration(t.unproductive_seconds)}
+                          </TableCell>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 700 }} align="right">
+                            {t.productivity_score}%
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              )}
+            </Box>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
+  const renderIdleActiveWidget = (w: WidgetConfig) => {
+    const rows = idleActiveBreakdown;
+
+    return (
+      <Card sx={{ height: 360, display: 'flex', flexDirection: 'column' }}>
+        <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1, whiteSpace: 'nowrap' }}>
+              <List fontSize="small" sx={{ color: '#2563EB' }} /> Idle vs. Active Time Breakdown
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 0.5 }}>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'horizontal_bar')} color={w.chartType === 'horizontal_bar' ? 'primary' : 'default'}>
+                <BarChartIcon sx={{ transform: 'rotate(90deg)' }} fontSize="inherit" />
+              </IconButton>
+              <IconButton size="small" onClick={() => switchWidgetView(w.id, 'table')} color={w.chartType === 'table' ? 'primary' : 'default'}>
+                <TableChart fontSize="inherit" />
+              </IconButton>
+            </Box>
+          </Box>
+
+          {rows.length === 0 ? (
+            <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <Typography color="text.secondary" sx={{ fontSize: '0.72rem' }}>No active or idle activity recorded</Typography>
+            </Box>
+          ) : (
+            <Box sx={{ flex: 1, height: 260 }}>
+              {w.chartType !== 'table' ? (
+                <ResponsiveContainer width="100%" height={260}>
+                  <BarChart data={rows} layout="vertical" margin={{ left: 10, right: 12, top: 5, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+                    <XAxis type="number" tickFormatter={(v) => fmtDuration(Number(v))} tick={{ fontSize: 9 }} />
+                    <YAxis type="category" dataKey="display_name" width={95} tick={{ fontSize: 9 }} />
+                    <Tooltip formatter={(v: any, name: any) => [fmtDuration(Number(v)), name]} />
+                    <Legend iconSize={8} wrapperStyle={{ fontSize: '0.65rem' }} />
+                    <Bar dataKey="active_seconds" name="Active Time" stackId="a" fill="#2563EB" />
+                    <Bar dataKey="idle_seconds" name="Idle Time" stackId="a" fill="#94A3B8" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <TableContainer component={Box} sx={{ maxHeight: 280, overflowY: 'auto' }}>
+                  <Table size="small" stickyHeader>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }}>User / Endpoint</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Active Time</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Idle Time</TableCell>
+                        <TableCell sx={{ py: 0.5, fontSize: '0.65rem' }} align="right">Total</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {rows.map((d) => (
+                        <TableRow key={d.device_id} hover>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 600 }}>{d.display_name}</TableCell>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', color: '#2563EB', fontWeight: 600 }} align="right">
+                            {fmtDuration(d.active_seconds)}
+                          </TableCell>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', color: '#64748B' }} align="right">
+                            {fmtDuration(d.idle_seconds)}
+                          </TableCell>
+                          <TableCell sx={{ py: 0.5, fontSize: '0.7rem', fontWeight: 700 }} align="right">
+                            {fmtDuration(d.active_seconds + d.idle_seconds)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -686,12 +724,12 @@ export default function DashboardPage() {
     return (
       <Card sx={{ minHeight: 380, display: 'flex', flexDirection: 'column' }}>
         <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', p: 1.5 }}>
-          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', gap: 1.5, mb: 1.5 }}>
-            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ color: '#0F172A', display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap', flexShrink: 0 }}>
               <Devices fontSize="small" sx={{ color: '#2563EB' }} /> Endpoint Status Tracker
             </Typography>
 
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
               <TextField
                 size="small"
                 placeholder="Search..."
@@ -707,7 +745,7 @@ export default function DashboardPage() {
                     )
                   }
                 }}
-                sx={{ width: 140 }}
+                sx={{ width: 120 }}
               />
 
               <FormControl size="small" sx={{ width: 85 }}>
@@ -1097,12 +1135,14 @@ export default function DashboardPage() {
         return renderProductivityWidget(w);
       case 'top_apps':
         return renderTopAppsWidget(w);
-      case 'top_sites':
-        return renderTopSitesWidget(w);
+      case 'team_productivity':
+        return renderTeamProductivityWidget(w);
       case 'endpoints':
         return renderEndpointsWidget(w);
       case 'alerts':
         return renderAlertsWidget(w);
+      case 'idle_active':
+        return renderIdleActiveWidget(w);
       default:
         return null;
     }

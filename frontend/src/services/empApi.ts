@@ -306,6 +306,7 @@ export interface HourlyTimelineItem {
   unproductive_minutes: number;
   uncategorized_minutes?: number;
   idle_minutes: number;
+  employees_count?: number;
 }
 
 export interface CategoryBreakdownItem {
@@ -698,6 +699,35 @@ export const getTopApps = (hours = 8, dateRange?: DateRange): Promise<AxiosRespo
   return api.get<TopApp[]>(`/dashboard/top-apps?${params}`);
 };
 
+export interface IdleActiveBreakdownItem {
+  device_id: string;
+  hostname: string;
+  display_name: string;
+  active_seconds: number;
+  idle_seconds: number;
+  total_seconds: number;
+}
+
+export interface DashboardTeamIdleSummary {
+  team_productivity: TeamProductivityItem[];
+  idle_active_breakdown: IdleActiveBreakdownItem[];
+}
+
+export const getDashboardTeamIdleSummary = (
+  hours = 8,
+  dateRange?: DateRange
+): Promise<AxiosResponse<DashboardTeamIdleSummary>> => {
+  const params = new URLSearchParams({
+    hours: String(hours),
+    tz_offset_minutes: String(-new Date().getTimezoneOffset()),
+  });
+  if (dateRange?.startDate) {
+    params.set('start_date', dateRange.startDate);
+    if (dateRange.endDate) params.set('end_date', dateRange.endDate);
+  }
+  return api.get<DashboardTeamIdleSummary>(`/dashboard/team-idle-summary?${params}`);
+};
+
 export const getTopSites = (hours = 8, dateRange?: DateRange): Promise<AxiosResponse<TopSite[]>> => {
   const params = new URLSearchParams({ hours: String(hours) });
   if (dateRange?.startDate) {
@@ -1039,5 +1069,57 @@ export interface AgentUpdateStatusItem {
 
 export const getAgentUpdateStatus = (): Promise<AxiosResponse<{ items: AgentUpdateStatusItem[] }>> =>
   api.get<{ items: AgentUpdateStatusItem[] }>('/agent-build/update-status');
+
+export interface FileActivityLogItem {
+  id: number;
+  device_id: string;
+  hostname: string;
+  user_identity: string;
+  team_id?: string | null;
+  team_name: string;
+  action: 'COPY' | 'CUT' | 'CREATE' | 'DELETE' | 'RENAME' | string;
+  file_name: string;
+  file_extension?: string | null;
+  source_path: string;
+  destination_path?: string | null;
+  file_size_bytes?: number | null;
+  is_directory: boolean;
+  occurred_at: string;
+}
+
+export interface FileActivitySummary {
+  total: number;
+  copied: number;
+  cut: number;
+  created: number;
+  deleted: number;
+  renamed: number;
+  modified: number;
+}
+
+export interface FileActivityResponse {
+  total: number;
+  page: number;
+  page_size: number;
+  summary: FileActivitySummary;
+  items: FileActivityLogItem[];
+}
+
+export const getFileLogs = (params?: {
+  team_id?: string;
+  device_id?: string;
+  action?: string;
+  search?: string;
+  start_date?: string;
+  end_date?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<AxiosResponse<FileActivityResponse>> => {
+  const merged = {
+    tz_offset_minutes: -new Date().getTimezoneOffset(),
+    ...params,
+  };
+  return api.get<FileActivityResponse>('/tracking/file-logs', { params: merged });
+};
 
 

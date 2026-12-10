@@ -759,15 +759,32 @@ async def get_detailed_productivity_analytics(
 
     recent_apps = []
 
-    def _add_to_hourly_buckets(start_time: Optional[datetime], duration_seconds: int, bucket_key: str) -> None:
+    # Per-(device_id, hour) interval collector to prevent double-counting overlapping logs on the same device
+    BUCKET_PRIORITY = {
+        "idle_sec": 0,
+        "uncategorized_sec": 1,
+        "neutral_sec": 2,
+        "productive_sec": 3,
+        "unproductive_sec": 4,
+    }
+    device_hour_intervals: dict = {}  # (device_id, hour) -> list[(start_sec, end_sec, priority, bucket_key)]
+
+    def _add_to_hourly_buckets(device_id: UUID, start_time: Optional[datetime], duration_seconds: int, bucket_key: str) -> None:
         if not start_time or duration_seconds <= 0:
             return
         cur = start_time + tz_delta
         remaining = duration_seconds
+        prio = BUCKET_PRIORITY.get(bucket_key, 1)
         while remaining > 0:
             next_hour = (cur + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
             secs_in_hour = min(remaining, max(1, int((next_hour - cur).total_seconds())))
-            hourly_buckets[cur.hour][bucket_key] += secs_in_hour
+            s_sec = cur.minute * 60 + cur.second
+            e_sec = min(3600, s_sec + secs_in_hour)
+            if e_sec > s_sec:
+                key = (device_id, cur.hour)
+                if key not in device_hour_intervals:
+                    device_hour_intervals[key] = []
+                device_hour_intervals[key].append((s_sec, e_sec, prio, bucket_key))
             remaining -= secs_in_hour
             cur = next_hour
 
@@ -783,22 +800,22 @@ async def get_detailed_productivity_analytics(
 
         if status_val == "Productive":
             prod_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "productive_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "productive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["productive_seconds"] += dur
         elif status_val == "Unproductive":
             unprod_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "unproductive_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "unproductive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["unproductive_seconds"] += dur
         elif status_val == "Neutral":
             neut_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "neutral_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "neutral_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["neutral_seconds"] += dur
         else:
             uncat_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "uncategorized_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "uncategorized_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["uncategorized_seconds"] += dur
 
@@ -847,22 +864,22 @@ async def get_detailed_productivity_analytics(
 
         if status_val == "Productive":
             prod_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "productive_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "productive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["productive_seconds"] += dur
         elif status_val == "Unproductive":
             unprod_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "unproductive_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "unproductive_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["unproductive_seconds"] += dur
         elif status_val == "Neutral":
             neut_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "neutral_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "neutral_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["neutral_seconds"] += dur
         else:
             uncat_sec += dur
-            _add_to_hourly_buckets(log.start_time, dur, "uncategorized_sec")
+            _add_to_hourly_buckets(log.device_id, log.start_time, dur, "uncategorized_sec")
             if log.device_id in dev_metrics:
                 dev_metrics[log.device_id]["uncategorized_seconds"] += dur
 
@@ -888,7 +905,7 @@ async def get_detailed_productivity_analytics(
     for log in idle_logs:
         dur = int(log.duration_seconds or 0)
         idle_sec += dur
-        _add_to_hourly_buckets(log.start_time, dur, "idle_sec")
+        _add_to_hourly_buckets(log.device_id, log.start_time, dur, "idle_sec")
         if log.device_id in dev_metrics:
             dev_metrics[log.device_id]["idle_seconds"] += dur
         if log.user_identity:
@@ -900,17 +917,42 @@ async def get_detailed_productivity_analytics(
     score = round((prod_sec / classified_sec) * 100, 1) if classified_sec > 0 else 0.0
     idle_ratio = round((idle_sec / total_sec) * 100, 1) if total_sec > 0 else 0.0
 
-    # Format hourly timeline
+    # Flatten overlapping intervals per (device_id, hour) and aggregate across selected devices
+    hourly_devices: dict = {h: set() for h in range(24)}
+    for (d_id, h), intervals in device_hour_intervals.items():
+        pts = sorted({p for s, e, _, _ in intervals for p in (s, e)})
+        dev_added = False
+        for i in range(len(pts) - 1):
+            seg_s, seg_e = pts[i], pts[i + 1]
+            width = seg_e - seg_s
+            if width <= 0:
+                continue
+            best_prio = -1
+            best_key = None
+            for s, e, prio, b_key in intervals:
+                if s <= seg_s and seg_e <= e and prio > best_prio:
+                    best_prio = prio
+                    best_key = b_key
+            if best_key is not None:
+                hourly_buckets[h][best_key] += width
+                dev_added = True
+        if dev_added:
+            hourly_devices[h].add(d_id)
+
+    # Format hourly timeline (average per employee in the selected filter; single employee divides by 1)
+    filter_employee_count = max(1, len(devices))
     timeline = []
     for h in range(24):
         b = hourly_buckets[h]
         timeline.append({
             "hour": f"{h:02d}:00",
-            "productive_minutes": round(b["productive_sec"] / 60, 1),
-            "neutral_minutes": round(b["neutral_sec"] / 60, 1),
-            "unproductive_minutes": round(b["unproductive_sec"] / 60, 1),
-            "uncategorized_minutes": round(b["uncategorized_sec"] / 60, 1),
-            "idle_minutes": round(b["idle_sec"] / 60, 1),
+            "productive_minutes": round((b["productive_sec"] / filter_employee_count) / 60, 1),
+            "neutral_minutes": round((b["neutral_sec"] / filter_employee_count) / 60, 1),
+            "unproductive_minutes": round((b["unproductive_sec"] / filter_employee_count) / 60, 1),
+            "uncategorized_minutes": round((b["uncategorized_sec"] / filter_employee_count) / 60, 1),
+            "idle_minutes": round((b["idle_sec"] / filter_employee_count) / 60, 1),
+            "employees_count": len(devices) if len(devices) > 0 else 0,
+            "active_employees_count": len(hourly_devices[h]),
         })
 
     # Format categories
@@ -1126,5 +1168,192 @@ async def get_detailed_productivity_analytics(
             "by_app": input_by_app,
             "recent": input_recent,
         },
+    }
+
+
+@router.get("/team-idle-summary")
+async def get_dashboard_team_idle_summary(
+    hours: int = 8,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    tz_offset_minutes: int = 0,
+    current_user: User = Depends(RoleChecker(["Admin", "Manager", "Employee"])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lightweight SQL-aggregated endpoint for Dashboard Team Productivity & Idle vs Active widgets."""
+    tz_delta = timedelta(minutes=int(tz_offset_minutes or 0))
+    now_utc = datetime.now(timezone.utc)
+    if start_date:
+        local_start = datetime.fromisoformat(start_date).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=timezone.utc)
+        local_end = datetime.fromisoformat(end_date or start_date).replace(hour=23, minute=59, second=59, microsecond=999999, tzinfo=timezone.utc)
+        since = local_start - tz_delta
+        until = local_end - tz_delta
+    else:
+        since = now_utc - timedelta(hours=hours)
+        until = now_utc
+
+    org_id = current_user.organization_id
+    devs_res = await db.execute(
+        select(Device)
+        .options(selectinload(Device.policy), selectinload(Device.team), selectinload(Device.status_state))
+        .where(Device.organization_id == org_id, Device.status == "Approved")
+    )
+    devices = list(devs_res.scalars().all())
+    if not devices:
+        return {"team_productivity": [], "idle_active_breakdown": []}
+
+    org_policies_res = await db.execute(select(Policy).where(Policy.organization_id == org_id))
+    org_policies = list(org_policies_res.scalars().all())
+    default_policy = org_policies[0] if org_policies else None
+    device_policy_map = {d.id: (d.policy or default_policy) for d in devices}
+
+    device_ids = [d.id for d in devices]
+    dev_map = {
+        d.id: {
+            "device_id": str(d.id),
+            "hostname": d.hostname,
+            "display_name": d.custom_user_name or (d.status_state.current_user if d.status_state and d.status_state.current_user else None) or d.hostname,
+            "team_id": str(d.team_id) if d.team_id else None,
+            "team_name": d.team_name or "Unassigned",
+            "productive_seconds": 0,
+            "neutral_seconds": 0,
+            "unproductive_seconds": 0,
+            "uncategorized_seconds": 0,
+            "idle_seconds": 0,
+        }
+        for d in devices
+    }
+
+    app_rows = (
+        await db.execute(
+            select(
+                ApplicationLog.device_id,
+                ApplicationLog.app_name,
+                func.coalesce(func.sum(ApplicationLog.duration_seconds), 0).label("sec"),
+            )
+            .where(
+                ApplicationLog.device_id.in_(device_ids),
+                ApplicationLog.start_time >= since,
+                ApplicationLog.start_time <= until,
+            )
+            .group_by(ApplicationLog.device_id, ApplicationLog.app_name)
+        )
+    ).all()
+    for dev_id, app_name, sec in app_rows:
+        bucket = dev_map.get(dev_id)
+        if not bucket:
+            continue
+        status_val = evaluate_app_status(device_policy_map.get(dev_id), app_name or "Unknown Application")
+        s = int(sec or 0)
+        if status_val == "Productive":
+            bucket["productive_seconds"] += s
+        elif status_val == "Neutral":
+            bucket["neutral_seconds"] += s
+        elif status_val == "Unproductive":
+            bucket["unproductive_seconds"] += s
+        else:
+            bucket["uncategorized_seconds"] += s
+
+    site_rows = (
+        await db.execute(
+            select(
+                BrowserLog.device_id,
+                BrowserLog.domain,
+                func.coalesce(func.sum(BrowserLog.duration_seconds), 0).label("sec"),
+            )
+            .where(
+                BrowserLog.device_id.in_(device_ids),
+                BrowserLog.start_time >= since,
+                BrowserLog.start_time <= until,
+            )
+            .group_by(BrowserLog.device_id, BrowserLog.domain)
+        )
+    ).all()
+    for dev_id, domain, sec in site_rows:
+        bucket = dev_map.get(dev_id)
+        if not bucket:
+            continue
+        status_val = evaluate_site_status(device_policy_map.get(dev_id), domain or "Web Browsing")
+        s = int(sec or 0)
+        if status_val == "Productive":
+            bucket["productive_seconds"] += s
+        elif status_val == "Neutral":
+            bucket["neutral_seconds"] += s
+        elif status_val == "Unproductive":
+            bucket["unproductive_seconds"] += s
+        else:
+            bucket["uncategorized_seconds"] += s
+
+    idle_rows = (
+        await db.execute(
+            select(
+                IdleLog.device_id,
+                func.coalesce(func.sum(IdleLog.duration_seconds), 0).label("sec"),
+            )
+            .where(
+                IdleLog.device_id.in_(device_ids),
+                IdleLog.start_time >= since,
+                IdleLog.start_time <= until,
+            )
+            .group_by(IdleLog.device_id)
+        )
+    ).all()
+    for dev_id, sec in idle_rows:
+        bucket = dev_map.get(dev_id)
+        if bucket:
+            bucket["idle_seconds"] += int(sec or 0)
+
+    team_map = {}
+    idle_active_list = []
+    for d in dev_map.values():
+        active_sec = (
+            d["productive_seconds"]
+            + d["neutral_seconds"]
+            + d["unproductive_seconds"]
+            + d["uncategorized_seconds"]
+        )
+        total_sec = active_sec + d["idle_seconds"]
+        idle_active_list.append({
+            "device_id": d["device_id"],
+            "hostname": d["hostname"],
+            "display_name": d["display_name"],
+            "active_seconds": active_sec,
+            "idle_seconds": d["idle_seconds"],
+            "total_seconds": total_sec,
+        })
+
+        tname = d["team_name"]
+        if tname not in team_map:
+            team_map[tname] = {
+                "team_id": d["team_id"],
+                "team_name": tname,
+                "devices_count": 0,
+                "active_seconds": 0,
+                "productive_seconds": 0,
+                "neutral_seconds": 0,
+                "unproductive_seconds": 0,
+                "uncategorized_seconds": 0,
+                "idle_seconds": 0,
+            }
+        t = team_map[tname]
+        t["devices_count"] += 1
+        t["active_seconds"] += active_sec
+        t["productive_seconds"] += d["productive_seconds"]
+        t["neutral_seconds"] += d["neutral_seconds"]
+        t["unproductive_seconds"] += d["unproductive_seconds"]
+        t["uncategorized_seconds"] += d["uncategorized_seconds"]
+        t["idle_seconds"] += d["idle_seconds"]
+
+    team_list = []
+    for t in team_map.values():
+        classified = t["productive_seconds"] + t["neutral_seconds"] + t["unproductive_seconds"]
+        t["productivity_score"] = round((t["productive_seconds"] / classified) * 100, 1) if classified > 0 else 0.0
+        team_list.append(t)
+    team_list.sort(key=lambda x: x["productive_seconds"], reverse=True)
+    idle_active_list.sort(key=lambda x: x["total_seconds"], reverse=True)
+
+    return {
+        "team_productivity": team_list[:10],
+        "idle_active_breakdown": idle_active_list[:10],
     }
 

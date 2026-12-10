@@ -30,6 +30,7 @@ use crate::core::inventory::get_system_inventory;
 use crate::core::browser_bridge::start_browser_ws_bridge;
 use crate::core::event_loop::start_event_loop;
 use crate::core::live_stream::start_live_stream_worker;
+use crate::core::file_monitor::start_file_monitor;
 
 /// Returns the binary installation directory: C:\Program Files\EMPAgent in production
 fn get_agent_install_dir() -> PathBuf {
@@ -487,6 +488,9 @@ async fn run_agent_worker(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         start_live_stream_worker(device_id_live, api_client_live).await;
     });
     info!("Outbound live screen streaming worker started.");
+
+    // E2. File Activity & Clipboard Monitor
+    start_file_monitor(cache.clone());
 
     // F. Main event loop (blocking)
     info!("Entering main event loop...");

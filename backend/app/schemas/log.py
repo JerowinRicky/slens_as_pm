@@ -110,3 +110,19 @@ class AuditLogResponse(BaseModel):
     class Config:
         from_attributes = True
 
+
+class FileActivityPayload(BaseModel):
+    user_identity: str
+    action: str
+    file_name: str
+    file_extension: Optional[str] = None
+    source_path: str
+    destination_path: Optional[str] = None
+    file_size_bytes: Optional[int] = Field(default=None, ge=0)
+    is_directory: bool = False
+    occurred_at: datetime
+
+
+class FileActivityBatch(BaseModel):
+    logs: List[FileActivityPayload]
+

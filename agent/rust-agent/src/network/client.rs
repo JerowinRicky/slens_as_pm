@@ -298,6 +298,7 @@ impl ApiClient {
             "browser" => "browser-logs",
             "idle" => "idle-logs",
             "input" => "input-logs",
+            "file" => "file-logs",
             _ => return Err("Invalid log type".into()),
         };
 

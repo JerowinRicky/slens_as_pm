@@ -4,7 +4,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 from datetime import datetime
 
-from app.models.log import Heartbeat, ApplicationLog, BrowserLog, IdleLog, Screenshot, Alert, AuditLog, ReportExport, InputActivityLog
+from app.models.log import (
+    Heartbeat, ApplicationLog, BrowserLog, IdleLog, Screenshot,
+    Alert, AuditLog, ReportExport, InputActivityLog, FileActivityLog
+)
 
 class LogRepository:
     def __init__(self, db: AsyncSession):
@@ -95,6 +98,16 @@ class LogRepository:
         await self.db.flush()
         return db_logs
 
+    # File Activity Logs
+    async def create_file_activity_logs(self, device_id: UUID, logs: List[dict]) -> List[FileActivityLog]:
+        db_logs = []
+        for log in logs:
+            db_log = FileActivityLog(device_id=device_id, **log)
+            self.db.add(db_log)
+            db_logs.append(db_log)
+        await self.db.flush()
+        return db_logs
+
     # Screenshots
     async def create_screenshot_record(self, device_id: UUID, data: dict) -> Screenshot:
         screenshot = Screenshot(device_id=device_id, **data)
@@ -133,16 +146,61 @@ class LogRepository:
         result = await self.db.execute(query)
         return list(result.scalars().all())
 
-    async def count_screenshots_by_org(self, org_id: UUID) -> int:
+    async def count_screenshots_by_org(
+        self,
+        org_id: UUID,
+        device_id: Optional[UUID] = None,
+        date_str: Optional[str] = None,
+    ) -> int:
         from app.models.device import Device as DeviceModel
         from sqlalchemy import func
+        import sqlalchemy as sa
         query = (
             select(func.count(Screenshot.id))
             .join(DeviceModel, Screenshot.device_id == DeviceModel.id)
             .where(DeviceModel.organization_id == org_id)
         )
+        if device_id:
+            query = query.where(Screenshot.device_id == device_id)
+        if date_str:
+            query = query.where(
+                func.date(Screenshot.captured_at) == sa.literal(date_str)
+            )
         result = await self.db.execute(query)
         return result.scalar() or 0
+
+    async def get_screenshot_counts_by_device(self, org_id: UUID) -> List[dict]:
+        from app.models.device import Device as DeviceModel, DeviceStatus
+        from sqlalchemy import func
+        query = (
+            select(
+                DeviceModel.id,
+                DeviceModel.hostname,
+                DeviceModel.custom_user_name,
+                DeviceStatus.current_user,
+                func.count(Screenshot.id).label("count"),
+            )
+            .join(Screenshot, Screenshot.device_id == DeviceModel.id)
+            .outerjoin(DeviceStatus, DeviceStatus.device_id == DeviceModel.id)
+            .where(DeviceModel.organization_id == org_id)
+            .group_by(
+                DeviceModel.id,
+                DeviceModel.hostname,
+                DeviceModel.custom_user_name,
+                DeviceStatus.current_user,
+            )
+            .order_by(desc("count"))
+        )
+        rows = (await self.db.execute(query)).all()
+        return [
+            {
+                "device_id": str(r.id),
+                "device_hostname": r.hostname,
+                "user_identity": r.custom_user_name or r.current_user or r.hostname,
+                "count": int(r.count or 0),
+            }
+            for r in rows
+        ]
 
 
     # Alerts

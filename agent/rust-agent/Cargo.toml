@@ -66,5 +66,25 @@ winapi = { version = "0.3.9", features = [
     "wtsapi32",
     "userenv",
     "aclapi",
-    "accctrl"
+    "accctrl",
+    "audioclient",
+    "mmdeviceapi",
+    "audiosessiontypes",
+    "combaseapi",
+    "objbase",
+    "ksmedia",
+    "mmreg"
+] }
+windows = { version = "0.52.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_UI_Shell",
+    "Win32_System_IO"
 ] }

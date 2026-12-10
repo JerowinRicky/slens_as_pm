@@ -10,6 +10,7 @@ use log::{info, warn, error};
 
 use crate::network::client::ApiClient;
 use crate::core::screenshot::capture_screen;
+use crate::core::audio_capture::spawn_audio_worker;
 
 /// Starts the outbound live streaming background client.
 /// Connects to ws[s]://<backend>/ws/live/agent/<device_id>?token=<agent_token>.
@@ -20,6 +21,7 @@ pub async fn start_live_stream_worker(
     api_client: ApiClient,
 ) {
     let streaming_active = Arc::new(AtomicBool::new(false));
+    let audio_active = Arc::new(AtomicBool::new(false));
     let current_fps = Arc::new(std::sync::atomic::AtomicU64::new(30));
     let current_quality = Arc::new(std::sync::atomic::AtomicU8::new(55));
 
@@ -51,8 +53,9 @@ pub async fn start_live_stream_worker(
                 info!("Live stream WebSocket connected successfully to server.");
                 let (mut write_half, mut read_half) = ws_stream.split();
 
-                // Shared channel for passing frames to write_half (keep buffer small to eliminate latency)
-                let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
+                // Shared channels for passing frames/audio/text to write_half
+                let (frame_tx, mut frame_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
+                let (audio_tx, mut audio_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(32);
                 let (text_tx, mut text_rx) = tokio::sync::mpsc::channel::<String>(8);
 
                 // Spawn task to capture screen frames whenever streaming_active is true
@@ -98,6 +101,11 @@ pub async fn start_live_stream_worker(
                     let mut ping_interval = tokio::time::interval(Duration::from_secs(30));
                     loop {
                         tokio::select! {
+                            Some(aud) = audio_rx.recv() => {
+                                if write_half.send(Message::Binary(aud)).await.is_err() {
+                                    break;
+                                }
+                            }
                             Some(frame) = frame_rx.recv() => {
                                 if write_half.send(Message::Binary(frame)).await.is_err() {
                                     break;
@@ -119,9 +127,12 @@ pub async fn start_live_stream_worker(
 
                 // Receive commands loop
                 let streaming_flag_for_recv = streaming_active.clone();
+                let audio_flag_for_recv = audio_active.clone();
                 let fps_for_recv = current_fps.clone();
                 let quality_for_recv = current_quality.clone();
                 let frame_tx_for_restart = frame_tx.clone();
+                let audio_tx_for_audio = audio_tx.clone();
+                let text_tx_for_audio = text_tx.clone();
 
                 while let Some(msg_result) = read_half.next().await {
                     match msg_result {
@@ -139,6 +150,13 @@ pub async fn start_live_stream_worker(
 
                                         let was_streaming = streaming_flag_for_recv.swap(true, Ordering::Relaxed);
                                         if !was_streaming {
+                                            // Spawn mixed audio level + PCM worker (sends PCM only when unmuted)
+                                            let a_stream_flag = streaming_flag_for_recv.clone();
+                                            let a_audio_flag = audio_flag_for_recv.clone();
+                                            let a_audio_tx = audio_tx_for_audio.clone();
+                                            let a_text_tx = text_tx_for_audio.clone();
+                                            spawn_audio_worker(a_stream_flag, a_audio_flag, a_audio_tx, a_text_tx);
+
                                             // Spawn new frame capture worker
                                             let s_flag = streaming_flag_for_recv.clone();
                                             let s_fps = fps_for_recv.clone();
@@ -183,7 +201,8 @@ pub async fn start_live_stream_worker(
                                                     "message": "Downloading new agent binary..."
                                                 }).to_string()).await;
 
-                                                match client_upd.download_binary(&url_owned).await {
+                                                let dl_res = client_upd.download_binary(&url_owned).await.map_err(|e| e.to_string());
+                                                match dl_res {
                                                     Ok(bytes) if bytes.len() > 100_000 && bytes.starts_with(b"MZ") => {
                                                         let tmp_dir = std::env::temp_dir();
                                                         let tmp_exe = tmp_dir.join("emp-agent-update.exe");
@@ -284,6 +303,7 @@ pub async fn start_live_stream_worker(
                                                     }
                                                     Err(e) => {
                                                         let msg = format!("Failed to download agent update: {}", e);
+                                                        drop(e);
                                                         error!("{}", msg);
                                                         let _ = status_tx.send(serde_json::json!({
                                                             "event": "update_status",
@@ -304,9 +324,18 @@ pub async fn start_live_stream_worker(
                                             quality_for_recv.store(quality as u8, Ordering::Relaxed);
                                         }
                                     }
+                                    "START_AUDIO" => {
+                                        info!("Received START_AUDIO command from server.");
+                                        audio_flag_for_recv.store(true, Ordering::Relaxed);
+                                    }
+                                    "STOP_AUDIO" => {
+                                        info!("Received STOP_AUDIO command from server.");
+                                        audio_flag_for_recv.store(false, Ordering::Relaxed);
+                                    }
                                     "STOP_STREAM" => {
                                         info!("Received STOP_STREAM command from server.");
                                         streaming_flag_for_recv.store(false, Ordering::Relaxed);
+                                        audio_flag_for_recv.store(false, Ordering::Relaxed);
                                     }
                                     _ => {}
                                 }
@@ -329,6 +358,7 @@ pub async fn start_live_stream_worker(
 
                 // Clean up when disconnected
                 streaming_active.store(false, Ordering::Relaxed);
+                audio_active.store(false, Ordering::Relaxed);
                 capture_handle.abort();
                 send_task.abort();
             }

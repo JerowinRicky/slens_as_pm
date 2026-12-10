@@ -78,6 +78,8 @@ async def agent_live_stream_ws(
                             str(data.get("status", "unknown")),
                             str(data.get("message", "")),
                         )
+                    elif data.get("event") == "audio_activity":
+                        await live_manager.relay_text_to_viewers(device_id, message["text"])
                 except Exception:
                     pass
     except (WebSocketDisconnect, Exception) as e:
@@ -117,7 +119,11 @@ async def viewer_live_stream_ws(
             else:
                 try:
                     payload = json.loads(data)
-                    await live_manager.forward_command_to_agent(device_id, payload)
+                    cmd = payload.get("command")
+                    if cmd in ("START_AUDIO", "STOP_AUDIO"):
+                        await live_manager.set_viewer_audio(device_id, websocket, cmd == "START_AUDIO")
+                    else:
+                        await live_manager.forward_command_to_agent(device_id, payload)
                 except Exception:
                     pass
     except (WebSocketDisconnect, Exception):

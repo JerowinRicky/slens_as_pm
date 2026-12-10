@@ -13,6 +13,42 @@ use crate::core::screenshot::capture_screen;
 use crate::core::input_monitor::{
     get_cursor_pos, start_input_hooks, take_keystrokes, take_mouse_clicks, JigglerDetector,
 };
+use crate::core::browser_url::{detect_browser_name, get_active_browser_url};
+
+struct BrowserSession {
+    browser_name: String,
+    url: String,
+    domain: String,
+    page_title: String,
+    started_mono: Instant,
+}
+
+fn flush_browser_session(
+    cache: &SqliteCache,
+    session_opt: &mut Option<BrowserSession>,
+    active_user: &str,
+    now: chrono::DateTime<Utc>,
+    trim_secs: i64,
+) {
+    if let Some(session) = session_opt.take() {
+        let duration = (session.started_mono.elapsed().as_secs() as i64 - trim_secs).max(0);
+        if duration > 0 {
+            let end_ts = now - chrono::Duration::seconds(trim_secs);
+            let start_ts = end_ts - chrono::Duration::seconds(duration);
+            let log = json!({
+                "user_identity": active_user,
+                "browser_name": session.browser_name,
+                "url": session.url,
+                "domain": session.domain,
+                "page_title": session.page_title,
+                "start_time": start_ts.to_rfc3339(),
+                "end_time": end_ts.to_rfc3339(),
+                "duration_seconds": duration
+            });
+            let _ = cache.save_log("browser", &log.to_string());
+        }
+    }
+}
 
 fn app_matches_filter(process_name: &str, filter_apps: &[String]) -> bool {
     if filter_apps.is_empty() {
@@ -46,6 +82,8 @@ pub async fn start_event_loop(
     
     let mut current_window: Option<ActiveWindowInfo> = None;
     let mut window_mono = Instant::now();
+    let mut current_browser: Option<BrowserSession> = None;
+    let mut last_browser_poll = Instant::now() - Duration::from_secs(10);
     
     // Idle tracking state
     let mut is_idle = false;
@@ -156,6 +194,7 @@ pub async fn start_event_loop(
                 prev_cursor = None;
                 jiggler_detector.reset();
                 current_window = None;
+                flush_browser_session(&cache, &mut current_browser, &active_user, now, counted_idle);
             } else if idle_mono.elapsed().as_secs() >= update_interval_seconds.max(30) {
                 // Periodically flush ongoing idle time so dashboard updates live while user is away
                 let duration = (idle_mono.elapsed().as_secs() as i64) + idle_offset_secs;
@@ -325,6 +364,32 @@ pub async fn start_event_loop(
             }
 
             if let Some(ref win) = current_window {
+                // Built-in browser URL/domain tracking via Windows UI Automation
+                if let Some(browser_name) = detect_browser_name(&win.process_name) {
+                    if last_browser_poll.elapsed() >= Duration::from_secs(3)
+                        || current_browser.as_ref().map(|b| b.page_title.as_str()) != Some(win.title.as_str())
+                    {
+                        last_browser_poll = Instant::now();
+                        if let Some((url, domain)) = get_active_browser_url() {
+                            let same = current_browser.as_ref().map_or(false, |b| {
+                                b.browser_name == browser_name && b.url == url
+                            });
+                            if !same {
+                                flush_browser_session(&cache, &mut current_browser, &active_user, now, 0);
+                                current_browser = Some(BrowserSession {
+                                    browser_name: browser_name.to_string(),
+                                    url,
+                                    domain,
+                                    page_title: win.title.clone(),
+                                    started_mono: Instant::now(),
+                                });
+                            }
+                        }
+                    }
+                } else {
+                    flush_browser_session(&cache, &mut current_browser, &active_user, now, 0);
+                }
+
                 if cfg_track_input {
                     let apps_guard = keyboard_tracked_apps.read().unwrap();
                     if app_matches_filter(&win.process_name, &apps_guard) && raw_keys > 0 {
@@ -378,6 +443,7 @@ pub async fn start_event_loop(
                 }
             }
         } else {
+            flush_browser_session(&cache, &mut current_browser, &active_user, now, 0);
             jiggler_detector.reset();
         }
 
