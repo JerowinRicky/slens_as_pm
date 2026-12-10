@@ -42,6 +42,7 @@ export default function FilesLogPage() {
   });
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
 
   const [teams, setTeams] = useState<Team[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
@@ -76,7 +77,7 @@ export default function FilesLogPage() {
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         page,
-        page_size: PAGE_SIZE,
+        page_size: pageSize,
       });
       setItems(res.data.items || []);
       setSummary(res.data.summary || { total: 0, copied: 0, cut: 0, created: 0, deleted: 0, renamed: 0, modified: 0 });
@@ -88,7 +89,7 @@ export default function FilesLogPage() {
       setLoading(false);
       setInitialLoading(false);
     }
-  }, [selectedTeam, selectedDevice, selectedAction, search, startDate, endDate, page]);
+  }, [selectedTeam, selectedDevice, selectedAction, search, startDate, endDate, page, pageSize]);
 
   useEffect(() => {
     fetchLogs();
@@ -106,7 +107,7 @@ export default function FilesLogPage() {
     setPage(1);
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <Box sx={{ p: 0.5 }}>
@@ -275,7 +276,7 @@ export default function FilesLogPage() {
 
       {/* Table */}
       <Card sx={{ border: '1px solid #E2E8F0' }}>
-        <TableContainer sx={{ maxHeight: 'calc(100vh - 340px)' }}>
+        <TableContainer>
           <Table size="small" stickyHeader>
             <TableHead>
               <TableRow sx={{ bgcolor: '#F8FAFC' }}>
@@ -379,14 +380,35 @@ export default function FilesLogPage() {
           </Table>
         </TableContainer>
 
-        {totalPages > 1 && (
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', px: 2, py: 1.25, borderTop: '1px solid #E2E8F0' }}>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, px: 2, py: 1, borderTop: '1px solid #E2E8F0', bgcolor: '#F8FAFC' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
             <Typography variant="caption" color="text.secondary">
-              Showing {items.length} of {total.toLocaleString()} events
+              {total === 0
+                ? 'Showing 0 events'
+                : `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total.toLocaleString()} events`}
             </Typography>
-            <Pagination count={totalPages} page={page} onChange={(_, v) => setPage(v)} size="small" color="primary" />
+            <FormControl size="small" sx={{ minWidth: 95 }}>
+              <Select
+                value={pageSize}
+                onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                sx={{ fontSize: '0.72rem', height: 28 }}
+              >
+                <MenuItem value={25}>25 / page</MenuItem>
+                <MenuItem value={50}>50 / page</MenuItem>
+                <MenuItem value={100}>100 / page</MenuItem>
+              </Select>
+            </FormControl>
           </Box>
-        )}
+          <Pagination
+            count={totalPages}
+            page={page}
+            onChange={(_, v) => setPage(v)}
+            size="small"
+            color="primary"
+            showFirstButton
+            showLastButton
+          />
+        </Box>
       </Card>
     </Box>
   );
